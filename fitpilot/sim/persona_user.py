@@ -44,6 +44,11 @@ class PersonaUser:
             "injuries": "Injuries: " + ("; ".join(f"{i['area']} - {i['note']}" for i in p["injuries"])
                                        if p["injuries"] else "none") + ".",
             "readiness_flags": self.persona.get("readiness_answer", "No to all of them."),
+            "sex": f"I'm {p.get('sex')}." if p.get("sex") else None,
+            "height_cm": f"I'm {p['height_cm']:.0f} cm tall." if p.get("height_cm") else None,
+            "weight_kg": f"I weigh {p['weight_kg']:.0f} kg." if p.get("weight_kg") else None,
+            "diet_type": f"My diet: {p['diet_type']}." if p.get("diet_type") else None,
+            "foods_to_avoid": "Avoid: " + (", ".join(p["foods_to_avoid"]) if p.get("foods_to_avoid") else "none") + ".",
         }.get(f)
 
     def answer(self, pending: dict):

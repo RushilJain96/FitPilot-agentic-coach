@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from fitpilot.core.state import PlanPatch, Task
 
-AVAILABLE_AGENTS = {"intake", "program_designer", "safety_reviewer", "human", "planner"}
+AVAILABLE_AGENTS = {"intake", "program_designer", "nutrition", "safety_reviewer", "human", "planner"}
 
 
 @dataclass(frozen=True)
@@ -35,8 +35,10 @@ CATALOG: dict[str, TaskSpec] = {
                                requires=("screen_readiness",), reviewed=True),
     "revise_program": TaskSpec("program_designer", 85, "Revise the training block after review or user feedback",
                                requires=("screen_readiness",), reviewed=True),
-    "plan_nutrition": TaskSpec("nutrition", 75, "Set energy/protein targets and meals (available from M2)",
-                               requires=("screen_readiness",), reviewed=True, available=False),
+    "plan_nutrition": TaskSpec("nutrition", 75, "Set energy and protein targets and an example day of meals",
+                               requires=("screen_readiness",), reviewed=True),
+    "revise_nutrition": TaskSpec("nutrition", 84, "Revise the nutrition plan after review or user feedback",
+                                 requires=("screen_readiness",), reviewed=True),
     "review_plan": TaskSpec("safety_reviewer", 70, "Run safety rules on the newest plan artefacts"),
     "approve_plan": TaskSpec("human", 60, "Show the reviewed plan to the user for approve / edit / reject",
                              requires=("review_plan",)),
@@ -163,6 +165,13 @@ def _enforce_invariants(res: PatchResult, triggered_by: str) -> None:
         for p in producers:
             if p.id not in review.depends_on:
                 review.depends_on.append(p.id)
+
+    # I4: nutrition waits for an open program task in the same plan, so it receives the training load
+    program_task = next((t for t in reversed(res.added) if t.type in {"design_program", "revise_program"}), None)
+    for t in res.added:
+        if t.type in {"plan_nutrition", "revise_nutrition"} and program_task and program_task.id not in t.depends_on:
+            t.depends_on.append(program_task.id)
+            res.notes.append(f"{t.id} waits for {program_task.id} (needs the training load)")
 
     # I3: approval waits for the latest review; a new review needs a new approval
     review = _latest(tasks, "review_plan", OPEN)

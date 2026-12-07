@@ -63,7 +63,7 @@ def run_tool_loop(llm: LLM, agent: str, system: str, user: str, tools: list, sch
     # the tool-call history (some providers reject that once tools are unbound; also fewer tokens).
     final_user = (user + "\n\nTOOL RESULTS YOU GATHERED:\n" + ("\n".join(observations) or "(none)") +
                   "\n\nNow return your final answer in the required structured format. "
-                  "Use only exercise ids that appeared in the tool results.")
+                  "Use only ids (exercises, foods, sources) that appeared in the tool results.")
     return llm.structured(agent, [SystemMessage(system), HumanMessage(final_user)], schema)
 
 

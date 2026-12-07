@@ -71,3 +71,27 @@ def test_intake_gives_up_cleanly_when_llm_is_down():
     v = runner.values
     assert pending is None and v["status"] == "failed"
     assert all(t.status in {"failed", "cancelled"} for t in v["tasks"])
+
+
+def test_router_sends_each_agent_to_its_model_and_cache_replays(tmp_path):
+    from fitpilot.core.llm import ResponseCache, Router, parse_routes
+
+    seen = []
+
+    def make(name):
+        def responder(agent, kind, messages, schema_or_tools):
+            seen.append((name, agent))
+            return PlanPatch(goal_summary=name, rationale="r")
+        return ScriptedLLM(responder, name=name)
+
+    assert parse_routes("program_designer=groq:openai/gpt-oss-120b, nutrition=gemini:x") == {
+        "program_designer": "groq:openai/gpt-oss-120b", "nutrition": "gemini:x"}
+    big, small = make("big"), make("small")
+    router = Router({"program_designer": big}, small, ResponseCache(str(tmp_path / "c.db")))
+    from langchain_core.messages import HumanMessage
+    msgs = [HumanMessage("plan please")]
+    assert router.structured("program_designer", msgs, PlanPatch).goal_summary == "big"
+    assert router.structured("planner", msgs, PlanPatch).goal_summary == "small"
+    assert router.structured("planner", msgs, PlanPatch).goal_summary == "small"   # replayed
+    assert seen == [("big", "program_designer"), ("small", "planner")]
+    assert router.usage.calls == 2 and router.usage.cache_hits == 1

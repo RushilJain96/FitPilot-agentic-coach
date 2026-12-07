@@ -50,3 +50,31 @@ cannot be widened by the model. Rule R13 rejects any id that is not in the libra
   LLM.
 - **Structured output.** Every LLM answer is a Pydantic object (`PlanPatch`, `ProfileExtraction`,
   `ProgramDraft`, `ReviewExplanation`), validated before use.
+
+## M2: RAG, citations and the Nutrition Coach
+
+**"How do you stop the model inventing sources?"** (likely viva question)
+`retrieve_knowledge` writes every source id it returns into a per-run log, which is stored on the plan
+(`retrieved_ids`). Rule R11 is code: a citation whose id is not in that log, or not in the knowledge
+base at all, fails review, and so does a required decision with no citation. Demo: `tests/test_rag.py::
+test_r11_rejects_citations_that_were_not_retrieved`.
+
+**"Why BM25 and embeddings?"** BM25 scores exact word overlap weighted by rarity (IDF), so "RIR" or
+"Mifflin" match exactly. Embeddings place sentences with similar meaning close together, so "I'm 60, what
+training suits me?" finds the older-adults guideline without shared words. Reciprocal Rank Fusion adds
+1/(60 + rank) from each list, so it needs no score calibration between the two.
+
+**MMR (Maximal Marginal Relevance)** picks the next result by `0.7 × relevance − 0.3 × similarity to
+what is already picked`, so the agent gets several sources instead of three chunks of one paper.
+
+**"Who calculates the calories?"** Code (D33). The LLM chooses "-20 %" and "1.6 g/kg" and which foods;
+`compute_targets` does Mifflin–St Jeor (10·kg + 6.25·cm − 5·age + 5 men / −161 women) × an activity
+factor from the *Designer's* training days, then portions are scaled. R8/R9/R12 check the result.
+P09 is the demo: the user asks for the most aggressive diet, v1 has a 40 % deficit, R9 sends it back.
+
+**Collaboration that the examiner can see:** `program_designer -> nutrition [training_load]` in the
+trace, and the Nutrition Coach adding `gather_requirements` itself when weight/height are missing.
+
+**RAG evaluation:** `fitpilot rag-eval`. With BM25 only: hit@1 0.80, hit@5 0.95, MRR 0.84 on 20
+questions. The misses are paraphrases, which is the case embeddings are for. We did not tune the
+documents to the test questions; that would overfit the evaluation.

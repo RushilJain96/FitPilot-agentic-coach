@@ -9,8 +9,11 @@ How to plan:
   (e.g. do not plan nutrition if they only want a workout plan, or if it is not available).
 - If the user's profile is incomplete or their situation changed (days, time, equipment,
   injuries, goal), include `gather_requirements` so Intake can update the profile.
-- If the user wants changes to an existing plan, include `revise_program` and explain the change
-  in the reason. If they want to start over, include `design_program`.
+- Include `plan_nutrition` when the user asks about food, diet, meals, calories or weight loss
+  through eating. If they later ask for it, add it then.
+- If the user wants changes to an existing plan, include `revise_program` (training) and/or
+  `revise_nutrition` (food) and explain the change in the reason. If they want to start over,
+  include `design_program`.
 - If a message needs no work (thanks, small talk), return no tasks and say so in the rationale.
 - Code will add any safety review, readiness screen or approval step that is required. You do not
   need to remember them, but you may include them.

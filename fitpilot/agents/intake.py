@@ -38,7 +38,7 @@ FIELD_QUESTIONS = {
 
 
 def required_fields(tasks: list[Task]) -> list[str]:
-    nutrition = any(t.type == "plan_nutrition" and t.status != "cancelled" for t in tasks)
+    nutrition = any(t.type in {"plan_nutrition", "revise_nutrition"} and t.status != "cancelled" for t in tasks)
     return TRAINING_FIELDS + (NUTRITION_FIELDS if nutrition else [])
 
 

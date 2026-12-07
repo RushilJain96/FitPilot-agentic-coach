@@ -9,6 +9,7 @@ from fitpilot.sim.fake_llm import default_responder
 def offline_llm(monkeypatch):
     """Every test runs on the scripted LLM: deterministic and no API quota."""
     monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("RAG_BACKEND", "bm25")   # no embedding model needed in tests
     monkeypatch.delenv("FAULT_INJECT", raising=False)
     monkeypatch.delenv("FITPILOT_DEMO_FLAW", raising=False)
     llm = ScriptedLLM(default_responder)
@@ -28,8 +29,13 @@ def profile() -> UserProfile:
 def make_block(sessions: list[Session], limit: int | None = 60) -> TrainingBlock:
     from fitpilot.agents.designer import expand_weeks
 
+    from fitpilot.core.state import PROGRAM_DECISIONS
+    from fitpilot.tools.knowledge import fallback_citations, retrieved_ids
+
+    log: list[dict] = []
+    cites = fallback_citations(PROGRAM_DECISIONS, log)     # a correctly cited block, so only the rule under test fires
     return TrainingBlock(version=1, split_id="test", rationale="", sessions=sessions,
-                         weeks=expand_weeks(sessions, limit))
+                         weeks=expand_weeks(sessions, limit), citations=cites, retrieved_ids=retrieved_ids(log))
 
 
 def ex(eid: str, sets: int = 3, role: str = "accessory") -> PlannedExercise:

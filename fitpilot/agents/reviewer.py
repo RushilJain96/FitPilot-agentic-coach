@@ -51,22 +51,35 @@ def screen(state: FitState, T: Tracer, tasks, task) -> dict:
     return {"tasks": tg.set_status(tasks, task.id, "done", "passed R1-R3"), "trace": T.events}
 
 
+REVISE_TASK = {"program_designer": "revise_program", "nutrition": "revise_nutrition"}
+
+
+def _artefacts(program, nutrition) -> str:
+    parts = []
+    if program is not None:
+        parts.append(f"program v{program.version}")
+    if nutrition is not None:
+        parts.append(f"nutrition v{nutrition.version}")
+    return " + ".join(parts) or "nothing"
+
+
 def review(state: FitState, T: Tracer, tasks, task) -> dict:
-    program, profile = state.get("program"), state["profile"]
+    program, nutrition, profile = state.get("program"), state.get("nutrition"), state["profile"]
     count = state.get("review_count", 0)
-    result = rules.safety_check("program", profile, program)
+    result = rules.safety_check("plan", profile, program, nutrition)
     if not result["ok"]:  # the rule engine itself failed: never show an unchecked plan
         T("error", f"safety_check failed: {result['error']}")
         return {"tasks": tg.set_status(tasks, task.id, "failed", result["error"]), "trace": T.events}
     violations: list[Violation] = result["violations"]
-    T("tool", f"safety_check(kind=program, v{program.version}) -> {len(violations)} violation(s)",
+    what = _artefacts(program, nutrition)
+    T("tool", f"safety_check(kind=plan, {what}) -> {len(violations)} violation(s)",
       {"tool": "safety_check", "rules": result["rules"], "violations": [v.model_dump() for v in violations]})
 
     if not violations:
         rv = SafetyReview(verdict="approve", checked_rules=result["rules"], revision=count,
-                          explanation=f"Plan v{program.version} passed all {len(result['rules'])} program rules "
+                          explanation=f"{what[0].upper() + what[1:]} passed all {len(result['rules'])} rules "
                                       f"({', '.join(result['rules'])}).")
-        T("decision", f"APPROVE v{program.version}")
+        T("decision", f"APPROVE {what}")
         return {"tasks": tg.set_status(tasks, task.id, "done", "approved"), "review": rv, "review_count": 0,
                 "trace": T.events}
 
@@ -90,22 +103,28 @@ def review(state: FitState, T: Tracer, tasks, task) -> dict:
         return {"tasks": tg.set_status(tasks, task.id, "done", "escalated"), "review": rv,
                 "inbox": list(state.get("inbox") or []) + [msg], "trace": T.events}
 
-    # revise: message the owner, add a revise task; the validator inserts review + moves approval
+    # revise: message each owner, add its revise task; the validator inserts review + moves approval
     rv = SafetyReview(verdict="revise", violations=violations, checked_rules=result["rules"], revision=count + 1,
                       explanation=exp.summary)
-    msg = new_msg("safety_reviewer", "program_designer", "revise_request", exp.summary,
-                  {"violations": [v.model_dump() for v in violations], "guidance": exp.guidance})
-    trace_message(T, msg)
+    inbox = list(state.get("inbox") or [])
+    proposals = []
+    owners = [o for o in REVISE_TASK if any(v.owner == o for v in violations)]
+    for owner in owners:
+        mine = [v for v in violations if v.owner == owner]
+        msg = new_msg("safety_reviewer", owner, "revise_request",
+                      exp.summary if len(owners) == 1 else "; ".join(v.message for v in mine),
+                      {"violations": [v.model_dump() for v in mine], "guidance": exp.guidance})
+        trace_message(T, msg)
+        inbox.append(msg)
+        proposals.append(TaskProposal(type=REVISE_TASK[owner],
+                                      reason=f"fix {', '.join(sorted({v.rule for v in mine}))}"))
     tasks = tg.set_status(tasks, task.id, "done", f"revise ({len(violations)} violations)")
-    patch = PlanPatch(goal_summary="", rationale="safety review failed",
-                      add=[TaskProposal(type="revise_program",
-                                        reason=f"fix {', '.join(sorted({v.rule for v in violations}))}")])
-    res = tg.apply_patch(tasks, patch, triggered_by="safety_reviewer")
+    res = tg.apply_patch(tasks, PlanPatch(goal_summary="", rationale="safety review failed", add=proposals),
+                         triggered_by="safety_reviewer")
     for note in res.notes:
         T("validator", note)
     T("plan", f"added {[t.id for t in res.added]} (revision {count + 1}/{max_rev})")
-    return {"tasks": res.tasks, "review": rv, "review_count": count + 1,
-            "inbox": list(state.get("inbox") or []) + [msg], "trace": T.events}
+    return {"tasks": res.tasks, "review": rv, "review_count": count + 1, "inbox": inbox, "trace": T.events}
 
 
 def reviewer_node(state: FitState) -> dict:

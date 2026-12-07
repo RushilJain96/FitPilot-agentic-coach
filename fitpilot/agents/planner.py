@@ -33,6 +33,7 @@ def _llm_patch(state: FitState, tracer: Tracer, trigger: str, text: str, tasks: 
     program = state.get("program")
     user = (f"Trigger: {trigger}\nUser text: {text}\n\nKnown profile: {_profile_text(state)}\n"
             f"Current plan version: {program.version if program else 'none'}\n"
+            f"Current nutrition plan version: {state['nutrition'].version if state.get('nutrition') else 'none'}\n"
             f"Current task graph:\n{_task_graph_text(tasks)}\n\nTask catalogue:\n{tg.catalog_for_prompt()}\n\n"
             "Return the PlanPatch.")
     try:
@@ -55,6 +56,8 @@ def _forward(text: str, added: list[Task], inbox: list, tracer: Tracer, is_feedb
         msgs.append(new_msg("planner", "intake", "user_request", text))
     if is_feedback and "program_designer" in owners:
         msgs.append(new_msg("planner", "program_designer", "user_feedback", text))
+    if is_feedback and "nutrition" in owners:
+        msgs.append(new_msg("planner", "nutrition", "user_feedback", text))
     for m in msgs:
         trace_message(tracer, m)
     return inbox + msgs
@@ -69,7 +72,8 @@ def planner_node(state: FitState) -> dict:
 
     if "profile" not in state:  # first visit: initialise the shared state
         out.update(profile=UserProfile(), intake=IntakeState(), program=None, program_history=[], review=None,
-                   review_count=0, approved_version=None, pending=None)
+                   review_count=0, approved_version=None, pending=None, nutrition=None, nutrition_history=[],
+                   approved_nutrition_version=None)
         T("info", "new user: state initialised")
 
     if state.get("status") in {"referred"}:
@@ -126,10 +130,11 @@ def planner_node(state: FitState) -> dict:
             T("error", f"no task can run but {len(open_tasks)} are open: {[t.id for t in open_tasks]}")
             return {**out, "next": END, "status": "failed", "chat": chat, "trace": T.events}
         T("route", "all tasks finished -> end")
-        if any(t.status == "failed" for t in tasks) and not state.get("approved_version"):
+        approved = state.get("approved_version") or state.get("approved_nutrition_version")
+        if any(t.status == "failed" for t in tasks) and not approved:
             status = "failed"
         else:
-            status = "approved" if state.get("approved_version") else state.get("status", "planning")
+            status = "approved" if approved else state.get("status", "planning")
         return {**out, "next": END, "status": status, "current_task": None, "chat": chat, "trace": T.events}
 
     out["tasks"] = tg.set_status(tasks, nxt.id, "in_progress")

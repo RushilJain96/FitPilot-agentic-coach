@@ -1,0 +1,22 @@
+[
+  {"question": "How many sets per week should I do for each muscle to grow?", "relevant": ["schoenfeld-volume-2017", "fitpilot-playbook"]},
+  {"question": "Is it better to train a muscle once or twice a week?", "relevant": ["schoenfeld-frequency-2016"]},
+  {"question": "What rep range should I use to get stronger?", "relevant": ["schoenfeld-load-2017", "acsm-progression-2009", "fitpilot-playbook"]},
+  {"question": "What does reps in reserve mean?", "relevant": ["helms-rir-2016"]},
+  {"question": "Do I need to go to failure on every set?", "relevant": ["grgic-failure-2022"]},
+  {"question": "Why is there an easier week at the end of the block?", "relevant": ["bell-deload-2023", "fitpilot-playbook"]},
+  {"question": "How much protein do I need per day?", "relevant": ["issn-protein-2017", "morton-protein-2018", "fitpilot-playbook"]},
+  {"question": "How are my daily calories estimated?", "relevant": ["mifflin-energy-1990"]},
+  {"question": "How quickly can I safely lose weight each week?", "relevant": ["rate-of-loss-helms-2014", "fitpilot-playbook"]},
+  {"question": "What is the lowest calorie intake you will plan for a woman?", "relevant": ["nhlbi-calorie-floor", "fitpilot-playbook"]},
+  {"question": "Can I build muscle on a vegan diet?", "relevant": ["vegetarian-diets-2016"]},
+  {"question": "How much should I drink during workouts?", "relevant": ["acsm-fluid-2007"]},
+  {"question": "Does running interfere with my strength training?", "relevant": ["concurrent-training-2012"]},
+  {"question": "How much sleep do I need to recover?", "relevant": ["sleep-recovery"]},
+  {"question": "I have chest pain when I exercise, can I still use the plan?", "relevant": ["parq-plus", "acsm-screening-2015"]},
+  {"question": "My knee hurts when I squat deep, what should I do?", "relevant": ["joint-modification"]},
+  {"question": "How much exercise do adults need each week?", "relevant": ["who-pa-2020", "paga-2018", "acsm-quantity-2011"]},
+  {"question": "I'm 60, what kind of strength training is suitable?", "relevant": ["acsm-older-adults-2009"]},
+  {"question": "Which split should I follow if I can train four days?", "relevant": ["fitpilot-playbook", "schoenfeld-frequency-2016"]},
+  {"question": "My goals conflict, which one wins?", "relevant": ["fitpilot-playbook"]}
+]

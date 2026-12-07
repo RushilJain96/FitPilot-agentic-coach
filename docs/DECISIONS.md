@@ -157,3 +157,38 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Blueprint:** the Safety Reviewer catches volume problems (R7).
 - **We did:** the Designer is told the weekly cap and the week-3 margin, and uses `training_calculator(op="weekly_volume")` to check its draft before answering. R7 still decides.
 - **Why:** without the cap, gpt-oss needed two review loops (19 calls, ~72k tokens) to discover it. Self-checking with a tool is the agentic behaviour we want; the rule engine remains the authority.
+
+### D30 — Per-agent model routing and a response cache
+- **Blueprint:** one model for every agent.
+- **We did:** `LLM_ROUTES` maps an agent to `provider:model` (e.g. the Designer on `gpt-oss-120b`, everyone else on `gpt-oss-20b` or Gemini). All clients share one usage counter and call budget. `LLM_CACHE=data/llm_cache.db` records answers keyed by model + prompt + schema and replays them.
+- **Why:** testing used up the 200k tokens/day of the large model. Only the Designer needs the strong model. The cache makes evaluation reruns free and reproducible (a replayed run is reported as cache hits, not hidden).
+
+## M2 decisions (RAG, citations, nutrition)
+
+### D31 — Hybrid retrieval: own BM25 + optional embeddings, RRF and MMR
+- **Blueprint:** Chroma with sentence-transformer embeddings, top-k similarity search.
+- **We did:** BM25 (own ~30 lines) always on; Chroma + ONNX all-MiniLM-L6-v2 is added when `fitpilot ingest` has built `vectorstore/`. The two rankings are merged with Reciprocal Rank Fusion, then MMR picks diverse results. Chunks follow `##` sections (≈220 tokens max, 40 overlap), each prefixed with its document title.
+- **Why:** exact terms ("RIR", "Mifflin") favour BM25 and paraphrases favour embeddings. BM25 needs no model download, so tests and offline runs never fail on a missing model. ONNX avoids pulling in PyTorch. Measured with `fitpilot rag-eval`.
+
+### D32 — Citations are per decision and checked by code (R11)
+- **Blueprint:** "the answer cites its sources".
+- **We did:** `Citation{decision, source_id, claim}`. Programs must cite split, volume, rep_range, effort, progression and deload; nutrition plans must cite energy_target and protein_target. The tool logs every id it returned. R11 rejects ids that were not retrieved in this run or do not exist, and flags any required decision without a citation. If the knowledge base is down, the plan is shown labelled "sources unavailable" (it still passed every safety rule); an invented citation is never allowed.
+- **Why:** "no unsupported claims" has to be checkable. An LLM can format a plausible DOI, so we check against the retrieval log, not the model's word.
+
+### D33 — Nutrition numbers come from code; the LLM makes choices
+- **Blueprint:** the Nutrition agent computes targets and writes meals.
+- **We did:** the LLM returns only `adjustment_pct`, `protein_g_per_kg` and foods with rough portions. Code computes Mifflin–St Jeor × an activity factor from the training days, the macros, the scaled portions (protein foods → protein target, the rest → energy target) and the grocery list. R8 (floor 1,200/1,500 kcal), R9 (≤25 % deficit, ≤1 % body weight per week) and R12 (protein 1.4–2.2 g/kg, day within ±10 %, diet and avoid list) check the result.
+- **Why:** LLMs are unreliable at arithmetic, and these numbers are safety-relevant. `energy_calculator` reports the same limits as warnings, so a good model corrects itself before review.
+
+### D34 — Agents collaborate through messages and can re-plan
+- **Blueprint:** agents run in a fixed order.
+- **We did:**
+  - The Designer sends the Nutrition Coach a `training_load` message (sessions per week, minutes), which sets the activity factor. Invariant I4 makes nutrition wait for an open program task.
+  - When body data is missing (e.g. meals requested after the training plan was approved), the Nutrition Coach adds a `gather_requirements` task and waits, instead of guessing.
+  - One review covers both plans. Each violation goes to its owner (`revise_program` / `revise_nutrition`).
+- **Why:** this is real information exchange and dynamic re-planning, and both show up in the trace.
+
+### D35 — Hand-curated food table instead of the USDA download
+- **Blueprint:** USDA FoodData Central.
+- **We did:** `data/foods.csv`, 47 common foods with rounded, approximate per-100 g values, a diet class and allergen tags. The CLI labels the values as approximate.
+- **Why:** no download or API key was approved, and lookup has to work offline. It can be swapped for the USDA data later without changing the tool's interface.

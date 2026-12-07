@@ -1,0 +1,48 @@
+id,name,kcal,protein_g,carbs_g,fat_g,diet,role,allergens
+chicken_breast,Chicken breast (cooked),165,31,0,3.6,omnivore,protein,
+turkey_breast,Turkey breast (roasted),147,30,0,2,omnivore,protein,
+lean_beef_mince,Lean beef mince 5% fat (cooked),175,26,0,8,omnivore,protein,
+salmon,Salmon (cooked),206,22,0,12,pescatarian,protein,fish
+tuna_canned,Tuna canned in water (drained),116,26,0,1,pescatarian,protein,fish
+cod,Cod (cooked),105,23,0,0.9,pescatarian,protein,fish
+prawns,Prawns (cooked),99,24,0.2,0.3,pescatarian,protein,shellfish
+eggs,Eggs (whole),143,12.6,0.7,9.5,vegetarian,protein,egg
+egg_whites,Egg whites,52,11,0.7,0.2,vegetarian,protein,egg
+greek_yogurt,Greek yogurt (non-fat),59,10,3.6,0.4,vegetarian,protein,dairy
+cottage_cheese,Cottage cheese (low-fat),72,12.4,2.7,1,vegetarian,protein,dairy
+whey_protein,Whey protein powder,400,80,8,6,vegetarian,protein,dairy
+paneer,Paneer,296,20,3.5,22,vegetarian,protein,dairy
+tofu,Tofu (firm),144,17,3,9,vegan,protein,soy
+tempeh,Tempeh,192,20,7.6,11,vegan,protein,soy
+seitan,Seitan,140,25,6,2,vegan,protein,gluten
+edamame,Edamame (shelled),121,12,9,5,vegan,protein,soy
+lentils,Lentils (cooked),116,9,20,0.4,vegan,protein,
+chickpeas,Chickpeas (cooked),164,8.9,27,2.6,vegan,protein,
+black_beans,Black beans (cooked),132,8.9,24,0.5,vegan,protein,
+pea_protein,Pea protein powder,380,80,4,6,vegan,protein,
+milk,Milk (semi-skimmed),50,3.3,4.8,2,vegetarian,dairy,dairy
+soy_milk,Soy milk (unsweetened),33,2.9,1.8,1.6,vegan,dairy,soy
+cheddar,Cheddar cheese,403,25,1.3,33,vegetarian,fat,dairy
+oats,Oats (dry),389,16.9,66,6.9,vegan,carb,
+white_rice,White rice (cooked),130,2.7,28,0.3,vegan,carb,
+brown_rice,Brown rice (cooked),123,2.7,25.6,1,vegan,carb,
+wholemeal_bread,Wholemeal bread,247,13,41,3.4,vegan,carb,gluten
+pasta,Pasta (cooked),158,5.8,31,0.9,vegan,carb,gluten
+potato,Potato (boiled),87,1.9,20,0.1,vegan,carb,
+sweet_potato,Sweet potato (baked),90,2,21,0.2,vegan,carb,
+quinoa,Quinoa (cooked),120,4.4,21,1.9,vegan,carb,
+banana,Banana,89,1.1,23,0.3,vegan,fruit,
+apple,Apple,52,0.3,14,0.2,vegan,fruit,
+berries,Mixed berries,57,0.7,14.5,0.3,vegan,fruit,
+orange,Orange,47,0.9,12,0.1,vegan,fruit,
+broccoli,Broccoli,34,2.8,7,0.4,vegan,veg,
+spinach,Spinach,23,2.9,3.6,0.4,vegan,veg,
+salad_leaves,Mixed salad leaves,15,1.4,2.9,0.2,vegan,veg,
+carrots,Carrots,41,0.9,10,0.2,vegan,veg,
+mixed_veg,Mixed vegetables (frozen; cooked),65,2.9,13,0.2,vegan,veg,
+olive_oil,Olive oil,884,0,0,100,vegan,fat,
+peanut_butter,Peanut butter,588,25,20,50,vegan,fat,peanuts
+almonds,Almonds,579,21,22,50,vegan,fat,tree_nuts
+avocado,Avocado,160,2,8.5,14.7,vegan,fat,
+chia_seeds,Chia seeds,486,16.5,42,30.7,vegan,fat,
+hummus,Hummus,166,7.9,14.3,9.6,vegan,fat,

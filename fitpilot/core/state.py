@@ -24,6 +24,17 @@ InjuryArea = Literal["knee", "shoulder", "lower_back", "wrist", "elbow", "hip", 
 Diet = Literal["omnivore", "vegetarian", "vegan", "pescatarian"]
 AgentName = Literal["planner", "intake", "program_designer", "nutrition", "safety_reviewer",
                     "progress_analyst", "human", "user"]
+# What a citation supports. Program and nutrition plans must cite every "required" decision (rule R11).
+Decision = Literal["split", "volume", "rep_range", "effort", "progression", "deload", "energy_target",
+                   "protein_target", "rate_of_loss", "calorie_floor", "diet", "safety", "recovery", "general"]
+PROGRAM_DECISIONS: list[str] = ["split", "volume", "rep_range", "effort", "progression", "deload"]
+NUTRITION_DECISIONS: list[str] = ["energy_target", "protein_target"]
+
+
+class Citation(BaseModel):
+    decision: Decision
+    source_id: str = Field(description="A source_id returned by retrieve_knowledge in this run, verbatim")
+    claim: str = Field(description="What that source says that supports the decision, one short sentence")
 
 
 # ---------------------------------------------------------------- profile
@@ -81,7 +92,7 @@ class IntakeState(BaseModel):
 
 # ---------------------------------------------------------------- planning
 TaskType = Literal["gather_requirements", "screen_readiness", "design_program", "revise_program",
-                   "plan_nutrition", "review_plan", "approve_plan"]
+                   "plan_nutrition", "revise_nutrition", "review_plan", "approve_plan"]
 TaskStatus = Literal["pending", "in_progress", "waiting_human", "done", "failed", "cancelled"]
 
 
@@ -161,7 +172,9 @@ class ProgramDraft(BaseModel):
     sessions: list[Session]
     changes_made: list[str] = Field(default_factory=list,
                                     description="When revising: what was changed and why")
-    citations: list[str] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list,
+                                      description="One per decision: split, volume, rep_range, effort, "
+                                                  "progression, deload")
 
 
 class WeekPlan(BaseModel):
@@ -177,9 +190,83 @@ class TrainingBlock(BaseModel):
     sessions: list[Session]            # week-1 template
     weeks: list[WeekPlan]
     changes_made: list[str] = Field(default_factory=list)
-    citations: list[str] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    retrieved_ids: list[str] = Field(default_factory=list)   # sources actually retrieved (checked by R11)
+    retrieval_error: str | None = None                       # knowledge base was down for this version
     created_by: str = "program_designer"
     degraded: bool = False             # True when built by the code fallback, not the LLM
+
+
+# ---------------------------------------------------------------- nutrition
+class MealItem(BaseModel):
+    food_id: str = Field(description="An id returned by food_lookup, verbatim")
+    grams: float = Field(ge=0, le=1000)
+
+
+class Meal(BaseModel):
+    name: str
+    items: list[MealItem]
+
+
+class NutritionDraft(BaseModel):
+    """What the Nutrition Coach LLM returns. Targets and macros are computed by code from these choices."""
+    adjustment_pct: float = Field(description="Energy change vs maintenance in percent, e.g. -20 for a 20% "
+                                              "deficit, +10 for a surplus, 0 for maintenance")
+    protein_g_per_kg: float = Field(description="Daily protein in g per kg of body weight")
+    rationale: str = Field(description="Why these targets and meals for this user, 2-3 sentences")
+    meals: list[Meal] = Field(description="One example day of 3-5 meals using food_lookup ids; "
+                                          "portions are scaled by code to hit the targets")
+    tips: list[str] = Field(default_factory=list, description="2-4 short practical tips")
+    changes_made: list[str] = Field(default_factory=list, description="When revising: what changed and why")
+    citations: list[Citation] = Field(default_factory=list,
+                                      description="At least one for energy_target and one for protein_target")
+
+
+class Targets(BaseModel):
+    bmr: int
+    tdee: int
+    activity_factor: float
+    adjustment_pct: float
+    kcal: int
+    protein_g: int
+    fat_g: int
+    carbs_g: int
+    protein_g_per_kg: float
+    weekly_change_kg: float            # negative = loss
+    floor_kcal: int
+
+
+class MacroLine(BaseModel):
+    food_id: str
+    name: str
+    grams: float
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+class MealPlanMeal(BaseModel):
+    name: str
+    items: list[MacroLine]
+    kcal: float = 0
+    protein_g: float = 0
+
+
+class NutritionPlan(BaseModel):
+    version: int
+    targets: Targets
+    rationale: str
+    meals: list[MealPlanMeal]
+    day_totals: dict[str, float]       # kcal, protein_g, carbs_g, fat_g of the example day (computed)
+    grocery_list: list[dict[str, Any]] = Field(default_factory=list)   # {food_id, name, grams_per_week}
+    tips: list[str] = Field(default_factory=list)
+    changes_made: list[str] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    retrieved_ids: list[str] = Field(default_factory=list)
+    retrieval_error: str | None = None
+    training_days: int | None = None   # from the Designer's training_load message
+    degraded: bool = False
 
 
 # ---------------------------------------------------------------- safety
@@ -229,6 +316,9 @@ class FitState(TypedDict, total=False):
     inbox: list[AgentMessage]
     program: TrainingBlock | None
     program_history: list[TrainingBlock]
+    nutrition: NutritionPlan | None
+    nutrition_history: list[NutritionPlan]
+    approved_nutrition_version: int | None
     review: SafetyReview | None
     review_count: int
     approved_version: int | None
@@ -240,4 +330,5 @@ class FitState(TypedDict, total=False):
 # Every class the checkpointer may rebuild from disk (see DECISIONS D19).
 STATE_CLASSES = [Injury, UserProfile, ProfileExtraction, Conflict, IntakeState, Task, TaskProposal,
                  PlanPatch, AgentMessage, Pending, PlannedExercise, Session, ProgramDraft, WeekPlan,
-                 TrainingBlock, Violation, SafetyReview, ReviewExplanation, ChatMsg, TraceEvent]
+                 TrainingBlock, Violation, SafetyReview, ReviewExplanation, ChatMsg, TraceEvent, Citation,
+                 MealItem, Meal, NutritionDraft, Targets, MacroLine, MealPlanMeal, NutritionPlan]

@@ -11,15 +11,16 @@ import itertools
 import json
 import math
 
-from fitpilot.agents.base import mark_read, run_tool_loop, system_prompt, unread
+from fitpilot.agents.base import mark_read, new_msg, run_tool_loop, system_prompt, trace_message, unread
 from fitpilot.core.config import demo_flaw, playbook, settings
 from fitpilot.core.llm import LLMError, get_llm
-from fitpilot.core.state import (WEEKDAYS, FitState, PlannedExercise, ProgramDraft, Session, TrainingBlock,
-                                 UserProfile, WeekPlan)
+from fitpilot.core.state import (PROGRAM_DECISIONS, WEEKDAYS, FitState, PlannedExercise, ProgramDraft, Session,
+                                 TrainingBlock, UserProfile, WeekPlan)
 from fitpilot.core.trace import Tracer, short
 from fitpilot.planning import tasks as tg
 from fitpilot.tools import calculators as calc
 from fitpilot.tools import exercises as exlib
+from fitpilot.tools import knowledge as kb
 
 
 # ---------------------------------------------------------------- playbook helpers
@@ -180,6 +181,7 @@ def _context(p: UserProfile, feedback: list, current: TrainingBlock | None) -> s
         "muscle per week (primary muscle = 1 per set, secondary = 0.5). Week 3 adds 1 set to each main lift if time "
         "allows, so keep week-1 volume about 3 sets per muscle below the cap.",
         "Design week 1 only: code adds the week-3 overload and the week-4 deload.",
+        f"Decisions you must support with citations: {', '.join(PROGRAM_DECISIONS)}.",
     ]
     if current is not None:
         cur = [{"name": s.name, "day": s.day, "exercises": [e.model_dump(include={"exercise_id", "role", "sets",
@@ -209,7 +211,9 @@ def designer_node(state: FitState) -> dict:
     revising = task.type == "revise_program"
     current = state.get("program") if revising else None
 
-    tools = [exlib.make_exercise_search_tool(p), calc.make_training_calculator_tool()]
+    kb_log: list[dict] = []
+    tools = [exlib.make_exercise_search_tool(p), calc.make_training_calculator_tool(),
+             kb.make_retrieve_knowledge_tool(kb_log)]
     degraded = False
     try:
         draft = run_tool_loop(get_llm(), "program_designer", system_prompt("program_designer"),
@@ -218,6 +222,8 @@ def designer_node(state: FitState) -> dict:
     except LLMError as exc:
         T("error", f"designer LLM failed ({short(str(exc), 100)}); using the code fallback designer", {"error": str(exc)[:800]})
         draft, degraded = fallback_draft(p), True
+        draft.citations = kb.fallback_citations(PROGRAM_DECISIONS, kb_log)
+        T("info", f"fallback cited {len(draft.citations)} source(s) from its own retrieval")
 
     sessions, notes = normalise(draft, p)
     for n in notes:
@@ -230,11 +236,26 @@ def designer_node(state: FitState) -> dict:
         T("info", "DEMO FLAW: +2 sets on every exercise of draft v1 (to show the review loop)")
     block = TrainingBlock(version=version, split_id=draft.split_id, rationale=draft.rationale, sessions=sessions,
                           weeks=expand_weeks(sessions, p.session_minutes), changes_made=draft.changes_made,
-                          citations=draft.citations, degraded=degraded)
+                          citations=draft.citations, retrieved_ids=kb.retrieved_ids(kb_log),
+                          retrieval_error=kb.retrieval_error(kb_log), degraded=degraded)
+    if block.retrieval_error:
+        T("error", f"no sources for v{version}: {block.retrieval_error}; the plan follows the coded playbook only")
+    T("info", f"retrieved {len(block.retrieved_ids)} source(s); cited "
+              f"{sorted({c.source_id for c in block.citations})}")
     mins = {s.name: s.est_minutes for s in sessions}
     T("decision", f"program v{version} built ({'fallback' if degraded else 'LLM'}): minutes={mins}",
       {"weekly_sets": calc.weekly_sets_per_muscle(block.weeks[2].sessions)})
     if block.changes_made:
         T("info", f"changes: {block.changes_made}")
+    # collaboration: the Nutrition Coach sizes energy needs from the actual training load
+    if any(t.owner == "nutrition" and t.status == "pending" for t in tasks):
+        load = {"training_days": len(sessions),
+                "avg_session_minutes": round(sum(s.est_minutes or 0 for s in sessions) / max(len(sessions), 1)),
+                "weekly_sets_peak": round(sum(calc.weekly_sets_per_muscle(block.weeks[2].sessions).values()))}
+        msg = new_msg("program_designer", "nutrition", "training_load",
+                      f"Program v{version}: {load['training_days']} sessions/week, about "
+                      f"{load['avg_session_minutes']} min each", load)
+        trace_message(T, msg)
+        inbox = inbox + [msg]
     return {"program": block, "program_history": history + [block], "inbox": inbox,
             "tasks": tg.set_status(tasks, task.id, "done", f"program v{version}"), "trace": T.events}

@@ -28,10 +28,21 @@ def test_design_alone_gets_screen_review_and_approval():
     assert any("inserted" in n for n in res.notes)
 
 
-def test_unavailable_and_unknown_types_are_dropped():
+def test_unavailable_and_unknown_types_are_dropped(monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setitem(tg.CATALOG, "plan_nutrition", replace(tg.CATALOG["plan_nutrition"], available=False))
     res = tg.apply_patch([], patch("gather_requirements", "plan_nutrition"))
     assert not by_type(res.tasks, "plan_nutrition")
     assert any("not available" in n for n in res.notes)
+
+
+def test_nutrition_waits_for_program_and_shares_one_review():
+    res = tg.apply_patch([], patch("gather_requirements", "design_program", "plan_nutrition"))
+    design, nutrition = by_type(res.tasks, "design_program")[0], by_type(res.tasks, "plan_nutrition")[0]
+    review = by_type(res.tasks, "review_plan")[0]
+    assert design.id in nutrition.depends_on                       # I4: needs the training load
+    assert {design.id, nutrition.id} <= set(review.depends_on)     # I2: one review covers both
 
 
 def test_dispatch_order_follows_dependencies_and_priority():

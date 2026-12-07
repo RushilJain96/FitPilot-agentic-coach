@@ -3,6 +3,11 @@
 It is deliberately simple (regex and the code fallbacks) and is NOT the intelligence of the
 system; it exists so the whole agent loop can run deterministically without an API key or
 quota. Real runs use Gemini or Groq.
+
+It imitates a *naive* model in one place on purpose: when the user asks for an "aggressive"
+diet, its first nutrition draft follows the request (a 40% deficit), so offline runs show the
+Safety Reviewer (R9) catching it and the Nutrition Coach revising. A real model may or may not
+make that mistake; the rule catches it either way.
 """
 from __future__ import annotations
 
@@ -12,8 +17,9 @@ import uuid
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from fitpilot.core.state import (Injury, PlanPatch, ProfileExtraction, ProgramDraft, ReviewExplanation,
-                                 TaskProposal, UserProfile)
+from fitpilot.core.state import (NUTRITION_DECISIONS, PROGRAM_DECISIONS, Citation, Injury, NutritionDraft,
+                                 PlanPatch, ProfileExtraction, ProgramDraft, ReviewExplanation, TaskProposal,
+                                 UserProfile)
 
 DAY_WORDS = {"monday": "mon", "mon": "mon", "tuesday": "tue", "tue": "tue", "tues": "tue", "wednesday": "wed",
              "wed": "wed", "thursday": "thu", "thu": "thu", "thurs": "thu", "friday": "fri", "fri": "fri",
@@ -78,6 +84,25 @@ def extract(text: str) -> ProfileExtraction:
         d["medical_conditions"] = []
     elif m := re.search(r"condition:\s*([^\n.]+)", t):
         d["medical_conditions"] = [m.group(1).strip()]
+    if re.search(r"\b(female|woman)\b", t):
+        d["sex"] = "female"
+    elif re.search(r"\b(male|man)\b", t):
+        d["sex"] = "male"
+    if m := re.search(r"\b(1\d{2}|2[0-2]\d)\s*cm\b", t):
+        d["height_cm"] = float(m.group(1))
+    if m := re.search(r"\b(\d{2,3}(?:\.\d)?)\s*kg\b(?! in)", t):
+        d["weight_kg"] = float(m.group(1))
+    for diet in ("vegan", "vegetarian", "pescatarian", "omnivore"):
+        if diet in t:
+            d["diet_type"] = diet
+            break
+    else:
+        if re.search(r"eat everything|i eat anything", t):
+            d["diet_type"] = "omnivore"
+    if re.search(r"avoid:\s*none|no foods to avoid|no allerg", t):
+        d["foods_to_avoid"] = []
+    elif m := re.search(r"avoid:\s*([^\n.]+)", t):
+        d["foods_to_avoid"] = [x.strip() for x in m.group(1).split(",") if x.strip()]
     amb = ["how many days per week exactly"] if "few times" in t and "days_per_week" not in d else []
     confirms = bool(re.match(r"\s*(yes|correct|looks good|that's right)", t)) and len(t) < 60
     return ProfileExtraction(**d, ambiguities=amb, confirms_summary=confirms)
@@ -100,7 +125,14 @@ def _plan(text: str) -> PlanPatch:
     add = []
     if re.search(r"\bdays?\b|minutes|equipment|injur|knee|shoulder|back|hotel|travel", user_text):
         add.append(TaskProposal(type="gather_requirements", reason="profile changed"))
-    add.append(TaskProposal(type="revise_program", reason=f"apply user feedback: {user_text[:60]}"))
+    food = re.search(r"diet|eat|nutrition|meal|calorie|food|protein", user_text)
+    training = re.search(r"exercise|session|set|rep|day|minute|arm|leg|squat|press|workout|train", user_text)
+    if food and "Current nutrition plan version: none" not in text:
+        add.append(TaskProposal(type="revise_nutrition", reason=f"apply user feedback: {user_text[:60]}"))
+    elif food:
+        add.append(TaskProposal(type="plan_nutrition", reason="user asked about food"))
+    if training or not food:
+        add.append(TaskProposal(type="revise_program", reason=f"apply user feedback: {user_text[:60]}"))
     return PlanPatch(goal_summary="", add=add, rationale="Revise the plan to the user's feedback.")
 
 
@@ -111,9 +143,44 @@ def _designer_tools(messages, tools) -> AIMessage:
 
     profile = _profile_from(messages)
     patterns = sorted({slot.split(":")[1] for s in candidate_splits(profile)[0]["sessions"] for slot in s["slots"]})
-    calls = [{"name": "exercise_search", "args": {"patterns": patterns}, "id": uuid.uuid4().hex[:8],
-              "type": "tool_call"}]
+    calls = [_call("exercise_search", {"patterns": patterns}), _retrieve_call(PROGRAM_DECISIONS)]
     return AIMessage(content="", tool_calls=calls)
+
+
+def _call(name: str, args: dict) -> dict:
+    return {"name": name, "args": args, "id": uuid.uuid4().hex[:8], "type": "tool_call"}
+
+
+def _retrieve_call(decisions: list[str]) -> dict:
+    from fitpilot.tools.knowledge import DEFAULT_QUERIES
+
+    return _call("retrieve_knowledge", {"queries": [{"purpose": d, "query": DEFAULT_QUERIES[d]} for d in decisions]})
+
+
+def _nutrition_tools(messages) -> AIMessage:
+    if any(isinstance(m, ToolMessage) for m in messages):
+        return AIMessage(content="I have what I need.")
+    profile = _profile_from(messages)
+    decisions = list(NUTRITION_DECISIONS) + (["rate_of_loss"] if profile.goal == "fat_loss" else [])
+    return AIMessage(content="", tool_calls=[_call("energy_calculator", {}),
+                                             _call("food_lookup", {"roles": []}), _retrieve_call(decisions)])
+
+
+def _citations_from(text: str, decisions: list[str]) -> list[Citation]:
+    """Cite the top retrieved source per decision, read back from the tool-results log in the prompt."""
+    cites = []
+    for line in text.splitlines():
+        if line.startswith("retrieve_knowledge(") and " -> " in line:
+            try:
+                res = json.loads(line.split(" -> ", 1)[1])
+            except json.JSONDecodeError:
+                continue
+            for d in decisions:
+                hits = res.get("results", {}).get(d) or []
+                if hits and not any(c.decision == d for c in cites):
+                    cites.append(Citation(decision=d, source_id=hits[0]["source_id"],
+                                          claim=f"{hits[0]['section']}: {hits[0]['snippet'][:120]}"))
+    return cites
 
 
 def _profile_from(messages) -> UserProfile:
@@ -127,6 +194,8 @@ def default_responder(agent: str, kind: str, messages, schema_or_tools):
     if kind == "tools":
         if agent == "program_designer":
             return _designer_tools(messages, schema_or_tools)
+        if agent == "nutrition":
+            return _nutrition_tools(messages)
         return AIMessage(content="done")
     schema = schema_or_tools
     if schema is PlanPatch:
@@ -139,6 +208,19 @@ def default_responder(agent: str, kind: str, messages, schema_or_tools):
         draft = fallback_draft(_profile_from(messages))
         if "SAFETY REVIEWER" in text or "USER FEEDBACK" in text:
             draft.changes_made = ["Rebuilt from the playbook to fit the time limit and the feedback"]
+        draft.citations = _citations_from(text, PROGRAM_DECISIONS)
+        return draft
+    if schema is NutritionDraft:
+        from fitpilot.agents.nutrition import fallback_draft as nutrition_fallback
+
+        days = int(re.search(r"Training sessions per week: (\d+)", text).group(1))
+        draft = nutrition_fallback(_profile_from(messages), days)
+        if "aggressive" in text.lower() and "SAFETY REVIEWER" not in text:
+            draft.adjustment_pct = -40.0          # naive: follows the user's request (see module docstring)
+            draft.rationale = "You asked for the most aggressive approach, so this uses a large deficit."
+        if "SAFETY REVIEWER" in text or "USER FEEDBACK" in text:
+            draft.changes_made = ["Used the safe default deficit and kept the meals"]
+        draft.citations = _citations_from(text, NUTRITION_DECISIONS + ["rate_of_loss"])
         return draft
     if schema is ReviewExplanation:
         lines = [ln[2:] for ln in _section(text, "rule engine:").splitlines() if ln.startswith("- ")]

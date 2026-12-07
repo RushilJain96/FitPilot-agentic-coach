@@ -23,7 +23,15 @@ rules:
        check: "Weekly sets per muscle above the experience-level cap in the peak week"}
   R13: {name: Library and equipment, applies_to: program, action: revise,
         check: "Exercise not in the library, or needs equipment the user does not have"}
-  # R8-R12 arrive with nutrition, RAG and the progress loop (M2-M3).
+  R8: {name: Calorie floor, applies_to: nutrition, action: revise,
+       check: "Daily energy target below 1,200 kcal (women) or 1,500 kcal (men)"}
+  R9: {name: Rate of loss, applies_to: nutrition, action: revise,
+       check: "Deficit above 25% of maintenance, or planned loss above 1% of body weight per week"}
+  R11: {name: Supported claims, applies_to: program and nutrition, action: revise,
+        check: "A cited source was not retrieved in this run or is not in the knowledge base, or a required decision has no citation"}
+  R12: {name: Nutrition consistency, applies_to: nutrition, action: revise,
+        check: "Protein outside 1.4-2.2 g/kg; example day more than 10% off the energy target or under 90% of the protein target; a food not allowed by the diet or avoid list"}
+  # R10 (adaptation size limits) arrives with the progress loop in M3.
 
 readiness_questions:
   - Has a doctor ever said you have a heart condition or high blood pressure?
