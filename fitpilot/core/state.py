@@ -76,6 +76,7 @@ class IntakeState(BaseModel):
     summary_shown: bool = False
     confirmed: bool = False
     rounds: int = 0
+    llm_failures: int = 0                                  # consecutive extraction failures (quota, network)
 
 
 # ---------------------------------------------------------------- planning

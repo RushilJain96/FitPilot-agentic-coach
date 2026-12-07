@@ -176,7 +176,10 @@ def _context(p: UserProfile, feedback: list, current: TrainingBlock | None) -> s
         f"Joint tags excluded automatically: {exlib.excluded_tags(p) or 'none'}",
         f"Candidate splits (slot = role:pattern):\n{split_text}",
         f"Allowed ranges: {json.dumps(ranges(p))}",
-        "Week 3 adds a set to main lifts only if time allows, and week 4 is a deload, so design week 1.",
+        f"Weekly volume cap: at most {settings()['training']['weekly_sets_cap'][p.experience or 'beginner']} sets per "
+        "muscle per week (primary muscle = 1 per set, secondary = 0.5). Week 3 adds 1 set to each main lift if time "
+        "allows, so keep week-1 volume about 3 sets per muscle below the cap.",
+        "Design week 1 only: code adds the week-3 overload and the week-4 deload.",
     ]
     if current is not None:
         cur = [{"name": s.name, "day": s.day, "exercises": [e.model_dump(include={"exercise_id", "role", "sets",
@@ -213,7 +216,7 @@ def designer_node(state: FitState) -> dict:
                               _context(p, feedback, current), tools, ProgramDraft, T)
         T("llm", f"draft: split={draft.split_id}, {len(draft.sessions)} sessions; {short(draft.rationale, 140)}")
     except LLMError as exc:
-        T("error", f"designer LLM failed ({short(str(exc), 100)}); using the code fallback designer")
+        T("error", f"designer LLM failed ({short(str(exc), 100)}); using the code fallback designer", {"error": str(exc)[:800]})
         draft, degraded = fallback_draft(p), True
 
     sessions, notes = normalise(draft, p)

@@ -139,9 +139,17 @@ def intake_node(state: FitState) -> dict:
                                                                     if ext.ambiguities else ""))
             for c in changes:
                 T("decision", f"profile {c}")
+            ist.rounds += 1
+            ist.llm_failures = 0
         except LLMError as exc:
-            T("error", f"extraction failed ({short(str(exc), 100)}); will ask again")
-        ist.rounds += 1
+            ist.llm_failures += 1
+            T("error", f"extraction failed ({short(str(exc), 100)}); attempt {ist.llm_failures}/3", {"error": str(exc)[:800]})
+            if ist.llm_failures >= 3:
+                chat.append(ChatMsg(role="assistant", agent="intake",
+                                    text="The language model is unavailable right now (quota or network). "
+                                         "Please try again later."))
+                return {"inbox": inbox, "intake": ist, "chat": chat, "trace": T.events,
+                        "tasks": tg.set_status(tasks, task.id, "failed", "LLM unavailable")}
         # scope keywords that were asked about are cleared once the user has answered
         for kw in ist.scope_flags:
             if kw in ist.scope_asked and profile.medical_conditions is None:
@@ -200,6 +208,9 @@ def intake_node(state: FitState) -> dict:
             topics.append("ambiguity")
             ist.ambiguities_asked.append(a)
         question = "\n\n".join(parts)
+        if new_msgs and ext is None:
+            question = "Sorry, I couldn't process your last message (the language model was busy). " \
+                       "Could you send it again?\n\n" + question
         T("decision", f"asking follow-up: missing={missing} conflicts={[c.code for c in conflicts]} "
                       f"scope={scope} ambiguities={len(ambiguities)}")
         pending = Pending(kind="question", task_id=task.id, asked_by="intake", text=question,

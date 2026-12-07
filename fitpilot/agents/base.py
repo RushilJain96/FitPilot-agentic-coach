@@ -15,7 +15,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
 from fitpilot.core.config import prompt, settings
-from fitpilot.core.llm import LLM
+from fitpilot.core.llm import LLM, LLMError
 from fitpilot.core.state import AgentMessage, FitState
 from fitpilot.core.trace import Tracer, short
 
@@ -25,12 +25,23 @@ def run_tool_loop(llm: LLM, agent: str, system: str, user: str, tools: list, sch
     max_rounds = max_rounds or settings()["llm"]["max_tool_iterations"]
     by_name = {t.name: t for t in tools}
     messages: list = [SystemMessage(system), HumanMessage(user)]
+    observations: list[str] = []
     for round_no in range(1, max_rounds + 1):
-        ai = llm.with_tools(agent, messages, tools)
+        try:
+            ai = llm.with_tools(agent, messages, tools)
+        except LLMError as exc:
+            if "tool call validation failed" not in str(exc).lower() and "tool_use_failed" not in str(exc):
+                raise
+            # the provider rejected malformed tool arguments: tell the model and let it try again
+            tracer("error", f"round {round_no}: malformed tool call rejected by the provider; asking the model to fix it")
+            messages.append(HumanMessage(f"Your last tool call was rejected: {short(str(exc), 400)}. "
+                                         "Check the tool's argument schema and try again, or answer if you are done."))
+            continue
         messages.append(ai)
         calls = getattr(ai, "tool_calls", None) or []
-        tracer("llm", f"round {round_no}: {len(calls)} tool call(s)" if calls else
-               f"round {round_no}: finished using tools")
+        tok = f" [tokens in={llm.usage.last[0]} out={llm.usage.last[1]}]"
+        tracer("llm", (f"round {round_no}: {len(calls)} tool call(s)" if calls else
+                       f"round {round_no}: finished using tools") + tok)
         if not calls:
             break
         for call in calls:
@@ -43,11 +54,17 @@ def run_tool_loop(llm: LLM, agent: str, system: str, user: str, tools: list, sch
                 except Exception as exc:  # tools should not raise; guard anyway
                     result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
             tracer.tool(call["name"], call["args"], result)
-            messages.append(ToolMessage(content=json.dumps(result, default=str), tool_call_id=call.get("id") or
-                                        str(uuid.uuid4())))
-    messages.append(HumanMessage("Now return your final answer in the required structured format. "
-                                 "Use only exercise ids that appeared in tool results."))
-    return llm.structured(agent, messages, schema)
+            content = json.dumps(result, default=str)
+            # compact log for the final call: search args are short; calculator args echo whole sessions
+            args = call["args"] if call["name"] != "training_calculator" else {"op": call["args"].get("op")}
+            observations.append(f"{call['name']}({json.dumps(args, default=str)}) -> {content}")
+            messages.append(ToolMessage(content=content, tool_call_id=call.get("id") or str(uuid.uuid4())))
+    # Final answer: a fresh call with the task plus a compact log of tool results, instead of replaying
+    # the tool-call history (some providers reject that once tools are unbound; also fewer tokens).
+    final_user = (user + "\n\nTOOL RESULTS YOU GATHERED:\n" + ("\n".join(observations) or "(none)") +
+                  "\n\nNow return your final answer in the required structured format. "
+                  "Use only exercise ids that appeared in the tool results.")
+    return llm.structured(agent, [SystemMessage(system), HumanMessage(final_user)], schema)
 
 
 def structured_call(llm: LLM, agent: str, system: str, user: str, schema: type[BaseModel]) -> BaseModel:

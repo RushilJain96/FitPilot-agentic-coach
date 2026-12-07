@@ -70,7 +70,7 @@ def search(pattern: str | None = None, equipment: set[str] | None = None, exclud
 
 
 class ExerciseSearchArgs(BaseModel):
-    pattern: Pattern | None = Field(None, description="Movement pattern of the slot to fill")
+    patterns: list[Pattern] = Field(description="Movement patterns to search, e.g. every slot of the split at once")
     muscle: str | None = Field(None, description="Optional target muscle, e.g. quads, back, chest")
     beginner_only: bool = Field(False, description="Only beginner-level exercises")
     extra_exclude_tags: list[str] = Field(default_factory=list,
@@ -81,12 +81,21 @@ def make_exercise_search_tool(profile: UserProfile) -> StructuredTool:
     equipment = available_equipment(profile)
     base_exclude = excluded_tags(profile)
 
-    def exercise_search(pattern: str | None = None, muscle: str | None = None, beginner_only: bool = False,
+    def exercise_search(patterns: list[str], muscle: str | None = None, beginner_only: bool = False,
                         extra_exclude_tags: list[str] | None = None) -> dict:
-        return search(pattern=pattern, equipment=equipment, exclude_tags=base_exclude + list(extra_exclude_tags or []),
-                      muscle=muscle, level="beginner" if beginner_only else None)
+        if fault_injected("exercise_search"):
+            return {"ok": False, "error": "exercise library unavailable (injected fault)", "results": {}}
+        results = {}
+        for pattern in patterns:
+            res = search(pattern=pattern, equipment=equipment,
+                         exclude_tags=base_exclude + list(extra_exclude_tags or []), muscle=muscle,
+                         level="beginner" if beginner_only else None, k=6)
+            # compact: equipment is already filtered, so ids, names, muscles and tags are enough
+            results[pattern] = [{"id": r["id"], "name": r["name"], "primary": r["primary"], "tags": r["tags"]}
+                                for r in res["results"]]
+        return {"ok": True, "error": None, "excluded_tags": base_exclude, "results": results}
 
     return StructuredTool.from_function(
         exercise_search, name="exercise_search", args_schema=ExerciseSearchArgs,
-        description=("Find exercises the user can safely do with their equipment (equipment and injury "
-                     "exclusions are applied automatically). Returns ids you must use verbatim."))
+        description=("Find exercises the user can safely do, for one or more movement patterns in one call "
+                     "(equipment and injury exclusions are applied automatically). Use the returned ids verbatim."))

@@ -136,6 +136,9 @@ def cmd_chat(args) -> int:
     user_id = args.user or (args.persona.upper() if args.persona else "demo")
     sink = (lambda ev: None) if args.quiet else print_event
     runner = Runner(user_id, sqlite_checkpointer(), on_event=sink)
+    llm = get_llm()
+    if hasattr(llm, "on_wait"):
+        llm.on_wait = lambda s, why: console.print(f"[dim]... waiting {s:.0f}s ({why})[/]")
     persona = PersonaUser(load_persona(args.persona)) if args.persona else None
     if args.new or persona:
         runner.reset()
@@ -179,6 +182,7 @@ def cmd_chat(args) -> int:
             render_program(values)
         usage = get_llm().usage
         console.print(f"[dim]status={values.get('status')}  LLM calls this run={usage.calls} {usage.by_agent}  "
+                      f"tokens in={usage.input_tokens} out={usage.output_tokens}  "
                       f"trace: data/traces/{user_id}.jsonl[/]")
         if persona:
             return 0

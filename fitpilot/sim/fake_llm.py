@@ -111,8 +111,8 @@ def _designer_tools(messages, tools) -> AIMessage:
 
     profile = _profile_from(messages)
     patterns = sorted({slot.split(":")[1] for s in candidate_splits(profile)[0]["sessions"] for slot in s["slots"]})
-    calls = [{"name": "exercise_search", "args": {"pattern": p}, "id": uuid.uuid4().hex[:8], "type": "tool_call"}
-             for p in patterns]
+    calls = [{"name": "exercise_search", "args": {"patterns": patterns}, "id": uuid.uuid4().hex[:8],
+              "type": "tool_call"}]
     return AIMessage(content="", tool_calls=calls)
 
 

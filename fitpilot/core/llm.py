@@ -14,6 +14,9 @@ Two implementations share that interface:
 """
 from __future__ import annotations
 
+import re
+import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -37,13 +40,16 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     by_agent: dict[str, int] = field(default_factory=dict)
+    last: tuple[int, int] = (0, 0)            # (input, output) tokens of the most recent call
+    waited_seconds: float = 0.0               # time spent waiting for rate limits
 
     def add(self, agent: str, msg: Any) -> None:
         self.calls += 1
         self.by_agent[agent] = self.by_agent.get(agent, 0) + 1
         meta = getattr(msg, "usage_metadata", None) or {}
-        self.input_tokens += meta.get("input_tokens", 0) or 0
-        self.output_tokens += meta.get("output_tokens", 0) or 0
+        self.last = (meta.get("input_tokens", 0) or 0, meta.get("output_tokens", 0) or 0)
+        self.input_tokens += self.last[0]
+        self.output_tokens += self.last[1]
 
 
 class LLM(Protocol):
@@ -55,19 +61,97 @@ class LLM(Protocol):
     def with_tools(self, agent: str, messages: list[BaseMessage], tools: list) -> AIMessage: ...
 
 
+class TokenWindow:
+    """Sliding 60-second token budget, so we wait *before* a call that would break a tokens-per-minute
+    limit instead of being rejected (free tiers: e.g. 8,000 tokens/min on Groq)."""
+
+    def __init__(self, tokens_per_minute: int):
+        self.tpm = tokens_per_minute
+        self.events: deque[tuple[float, int]] = deque()
+
+    def _used(self, now: float) -> int:
+        while self.events and now - self.events[0][0] > 60:
+            self.events.popleft()
+        return sum(t for _, t in self.events)
+
+    def wait_time(self, estimate: int) -> float:
+        if self.tpm <= 0:
+            return 0.0
+        now = time.monotonic()
+        used, wait = self._used(now), 0.0
+        for ts, tokens in self.events:          # oldest first: wait until enough has expired
+            if used + estimate <= self.tpm:
+                break
+            used -= tokens
+            wait = 60 - (now - ts) + 0.5
+        return max(wait, 0.0)
+
+    def record(self, tokens: int) -> None:
+        self.events.append((time.monotonic(), tokens))
+
+
+def estimate_tokens(messages: list[BaseMessage], extra: int = 1500) -> int:
+    """Rough input estimate (~3.5 chars per token) plus room for the schema/tools and the reply."""
+    return int(sum(len(str(m.content)) for m in messages) / 3.5) + extra
+
+
+def retry_after(exc: Exception) -> float | None:
+    """Seconds to wait from a provider's 429 message; None for daily limits (not worth waiting)."""
+    text = str(exc)
+    if "429" not in text and "rate limit" not in text.lower():
+        return None
+    if re.search(r"per day|\(RPD\)|\(TPD\)", text):
+        return None
+    m = re.search(r"try again in (?:(\d+)m)?([\d.]+)(ms|s)", text)
+    if not m:
+        return 20.0
+    minutes, value, unit = int(m.group(1) or 0), float(m.group(2)), m.group(3)
+    return minutes * 60 + (value / 1000 if unit == "ms" else value) + 1.0
+
+
 class LLMClient:
-    def __init__(self, model: Any, name: str, max_calls: int):
+    def __init__(self, model: Any, name: str, max_calls: int, structured_kwargs: dict | None = None,
+                 tokens_per_minute: int = 0):
         self.model = model
         self.name = name
         self.max_calls = max_calls
+        self.structured_kwargs = structured_kwargs or {}   # provider-specific structured-output method
+        self.window = TokenWindow(tokens_per_minute)
         self.usage = Usage()
+        self.on_wait: Callable[[float, str], None] | None = None   # UI hook: show "waiting 12 s"
 
     def _check_budget(self) -> None:
         if self.usage.calls >= self.max_calls:
             raise BudgetExceeded(f"LLM call budget of {self.max_calls} for this run is used up")
 
+    def _sleep(self, seconds: float, why: str) -> None:
+        self.usage.waited_seconds += seconds
+        if self.on_wait:
+            self.on_wait(seconds, why)
+        time.sleep(seconds)
+
+    def _invoke(self, runnable, messages: list[BaseMessage]):
+        """Call the provider within the token budget; on a per-minute 429, wait as told and retry."""
+        estimate = estimate_tokens(messages)
+        for attempt in range(4):
+            wait = self.window.wait_time(estimate)
+            if wait > 0:
+                self._sleep(wait, "token budget")
+            try:
+                return runnable.invoke(messages)
+            except Exception as exc:
+                delay = retry_after(exc)
+                if delay is None or attempt == 3 or delay > 90:
+                    raise LLMError(f"{type(exc).__name__}: {exc}") from exc
+                self._sleep(delay, "provider rate limit (429)")
+
+    def _record(self, agent: str, msg: Any, messages: list[BaseMessage]) -> None:
+        self.usage.add(agent, msg)
+        used = sum(self.usage.last) or estimate_tokens(messages)
+        self.window.record(used)
+
     def structured(self, agent, messages, schema):
-        runnable = self.model.with_structured_output(schema, include_raw=True)
+        runnable = self.model.with_structured_output(schema, include_raw=True, **self.structured_kwargs)
         last_error: Exception | None = None
         for attempt in range(2):  # one retry on unparseable output
             self._check_budget()
@@ -76,11 +160,8 @@ class LLMClient:
                 msgs = messages + [HumanMessage(
                     f"Your previous answer could not be parsed ({last_error}). "
                     "Answer again, strictly following the required schema.")]
-            try:
-                out = runnable.invoke(msgs)
-            except Exception as exc:  # network, quota, provider errors
-                raise LLMError(f"{type(exc).__name__}: {exc}") from exc
-            self.usage.add(agent, out.get("raw"))
+            out = self._invoke(runnable, msgs)
+            self._record(agent, out.get("raw"), msgs)
             parsed = out.get("parsed")
             if isinstance(parsed, schema):
                 return parsed
@@ -95,11 +176,8 @@ class LLMClient:
 
     def with_tools(self, agent, messages, tools):
         self._check_budget()
-        try:
-            msg = self.model.bind_tools(tools).invoke(messages)
-        except Exception as exc:
-            raise LLMError(f"{type(exc).__name__}: {exc}") from exc
-        self.usage.add(agent, msg)
+        msg = self._invoke(self.model.bind_tools(tools), messages)
+        self._record(agent, msg, messages)
         return msg
 
 
@@ -148,7 +226,11 @@ def _build_real_model(provider: str, model_name: str):
             raise LLMError("GROQ_API_KEY is not set. Copy .env.example to .env and add your key.")
         from langchain_groq import ChatGroq
 
-        return ChatGroq(model=model_name, temperature=temperature, max_retries=3, rate_limiter=limiter)
+        extra = {}
+        if "gpt-oss" in model_name:  # reasoning models: hidden reasoning tokens count against free-tier limits
+            extra["reasoning_effort"] = env("LLM_REASONING_EFFORT", "low")
+        # max_retries=0: our own client waits the time Groq asks for (see LLMClient._invoke)
+        return ChatGroq(model=model_name, temperature=temperature, max_retries=0, rate_limiter=limiter, **extra)
     raise LLMError(f"Unknown LLM_PROVIDER '{provider}' (use gemini, groq or fake)")
 
 
@@ -167,7 +249,11 @@ def get_llm() -> LLM:
         else:
             model_name = env("LLM_MODEL", "gemini-2.5-flash")
             max_calls = int(env("LLM_MAX_CALLS_PER_RUN", "80"))
-            _current = LLMClient(_build_real_model(provider, model_name), f"{provider}:{model_name}", max_calls)
+            # Groq: native JSON-schema output; forced tool calls fail on gpt-oss models (DECISIONS D26)
+            structured = {"method": "json_schema"} if provider == "groq" else {}
+            tpm = int(env("LLM_TOKENS_PER_MINUTE", "0"))
+            _current = LLMClient(_build_real_model(provider, model_name), f"{provider}:{model_name}", max_calls,
+                                 structured, tokens_per_minute=tpm)
     return _current
 
 

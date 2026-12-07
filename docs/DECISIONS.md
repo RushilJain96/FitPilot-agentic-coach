@@ -129,3 +129,31 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Blueprint:** "after 2 failed revisions the Planner shows the user the conflict and asks how to proceed".
 - **We did:** after an escalation (or any new user feedback), the revision counter resets to 0.
 - **Why:** without the reset, every answer from the user re-escalated immediately, which looped forever. Our first persona run caught this.
+
+## Decisions made while moving to a real model (Groq free tier)
+
+### D26 — Groq model and JSON-schema structured output
+- **Blueprint:** "an API model" with `with_structured_output()`.
+- **We did:** Groq `openai/gpt-oss-120b` (Llama 3.3 70B is no longer offered on this key). Structured output uses Groq's native `json_schema` mode, not LangChain's default forced tool call. `reasoning_effort=low` by default.
+- **Why:** gpt-oss answered in plain text when a tool call was forced (HTTP 400). Its hidden reasoning was more than half of all tokens, and tokens are the scarce free-tier resource.
+
+### D27 — Batched exercise search and a compact final call
+- **Blueprint:** `exercise_search(muscle, equipment, pattern, ...)` for one pattern.
+- **We did:** `exercise_search(patterns=[...])` returns results for many slots in one call. After the tool loop, the agent's final structured answer is a fresh call with the task plus a compact log of the tool results, not the replayed tool-call history.
+- **Why:** gpt-oss made one call per round and ran out of rounds. Replaying tool history after tools are unbound was rejected by Groq. The compact log also cut the tokens of revision calls (one hit a 413 "request too large").
+
+### D28 — Rate-limit-aware LLM client
+- **Blueprint:** none (no rate-limit plan).
+- **We did:**
+  - a sliding 60-second token budget (`LLM_TOKENS_PER_MINUTE`) that waits before a call would exceed it;
+  - per-minute 429s wait exactly the time the provider reports;
+  - daily-limit 429s fail at once with a clear message;
+  - malformed tool calls rejected by the provider are fed back to the model instead of aborting;
+  - Intake counts LLM failures separately and stops cleanly after 3;
+  - the Planner cancels the whole chain of tasks behind a failed one.
+- **Why:** the free key allows 8,000 tokens per minute and 200,000 tokens per day. Every one of these failures happened in real runs.
+
+### D29 — The Designer checks its own volume before review
+- **Blueprint:** the Safety Reviewer catches volume problems (R7).
+- **We did:** the Designer is told the weekly cap and the week-3 margin, and uses `training_calculator(op="weekly_volume")` to check its draft before answering. R7 still decides.
+- **Why:** without the cap, gpt-oss needed two review loops (19 calls, ~72k tokens) to discover it. Self-checking with a tool is the agentic behaviour we want; the rule engine remains the authority.

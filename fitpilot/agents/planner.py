@@ -41,7 +41,7 @@ def _llm_patch(state: FitState, tracer: Tracer, trigger: str, text: str, tasks: 
                       f"{short(patch.rationale, 200)}")
         return patch
     except LLMError as exc:
-        tracer("error", f"planner LLM failed ({short(str(exc), 120)}); using fallback plan")
+        tracer("error", f"planner LLM failed ({short(str(exc), 120)}); using fallback plan", {"error": str(exc)[:800]})
         if not tasks:
             return tg.default_onboarding_patch(text)
         return PlanPatch(goal_summary="", add=[], rationale="fallback: no change")
@@ -113,9 +113,10 @@ def planner_node(state: FitState) -> dict:
         T("route", f"waiting for the user ({pending.kind}) -> human")
         return {**out, "next": "human", "status": "awaiting_user", "chat": chat, "trace": T.events}
 
-    for t in tg.blocked(tasks):
-        tasks = tg.set_status(tasks, t.id, "cancelled", "a dependency failed or was cancelled")
-        T("validator", f"cancelled {t.id}: a dependency failed or was cancelled")
+    while blocked := tg.blocked(tasks):   # repeat: cancelling one task can block the next in the chain
+        for t in blocked:
+            tasks = tg.set_status(tasks, t.id, "cancelled", "a dependency failed or was cancelled")
+            T("validator", f"cancelled {t.id}: a dependency failed or was cancelled")
     out["tasks"] = tasks
 
     nxt = tg.next_ready(tasks)
@@ -125,7 +126,10 @@ def planner_node(state: FitState) -> dict:
             T("error", f"no task can run but {len(open_tasks)} are open: {[t.id for t in open_tasks]}")
             return {**out, "next": END, "status": "failed", "chat": chat, "trace": T.events}
         T("route", "all tasks finished -> end")
-        status = "approved" if state.get("approved_version") else state.get("status", "planning")
+        if any(t.status == "failed" for t in tasks) and not state.get("approved_version"):
+            status = "failed"
+        else:
+            status = "approved" if state.get("approved_version") else state.get("status", "planning")
         return {**out, "next": END, "status": status, "current_task": None, "chat": chat, "trace": T.events}
 
     out["tasks"] = tg.set_status(tasks, nxt.id, "in_progress")

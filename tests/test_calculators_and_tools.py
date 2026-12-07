@@ -40,10 +40,12 @@ def test_bound_tool_applies_profile_constraints():
     """The LLM cannot widen a search beyond the user's equipment and injuries."""
     p = UserProfile(equipment=["dumbbell"], injuries=[Injury(area="shoulder")])
     tool = exlib.make_exercise_search_tool(p)
-    out = tool.invoke({"pattern": "vertical_push"})
-    for r in out["results"]:
-        assert set(r["equipment"]) <= {"dumbbell", "bodyweight"}
-        assert "overhead" not in r["tags"]
+    out = tool.invoke({"patterns": ["vertical_push", "lateral_delt"]})
+    assert set(out["results"]) == {"vertical_push", "lateral_delt"}
+    for hits in out["results"].values():
+        for r in hits:
+            assert set(exlib.get(r["id"])["equipment"]) <= {"dumbbell", "bodyweight"}
+            assert "overhead" not in r["tags"]
 
 
 def test_fault_injection(monkeypatch):
