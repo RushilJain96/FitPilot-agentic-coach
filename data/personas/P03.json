@@ -1,0 +1,27 @@
+{
+  "id": "P03",
+  "note": "Home training with bands only, 30-minute sessions, vegan",
+  "opening_message": "I want to get fit at home. I only have resistance bands.",
+  "profile": {
+    "goal": "general_fitness",
+    "experience": "beginner",
+    "age": 24,
+    "sex": "female",
+    "height_cm": 160,
+    "weight_kg": 58,
+    "days_per_week": 3,
+    "available_days": [
+      "tue",
+      "thu",
+      "sat"
+    ],
+    "session_minutes": 30,
+    "equipment": [
+      "bands",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "vegan",
+    "foods_to_avoid": []
+  }
+}

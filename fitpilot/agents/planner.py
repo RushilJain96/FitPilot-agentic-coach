@@ -1,0 +1,153 @@
+"""Planner (supervisor) node.
+
+Every agent returns control here. Each visit the Planner:
+1. turns new user input or feedback into a task-graph patch (LLM) validated by code;
+2. forwards the triggering text to the agents that own the new tasks (typed messages);
+3. dispatches the highest-priority ready task to its owner, or ends the run.
+"""
+from __future__ import annotations
+
+from fitpilot.agents.base import mark_read, new_msg, structured_call, system_prompt, trace_message, unread
+from fitpilot.core.llm import LLMError, get_llm
+from fitpilot.core.state import (ChatMsg, FitState, IntakeState, Pending, PlanPatch, Task, TaskProposal,
+                                 UserProfile)
+from fitpilot.core.trace import Tracer, short
+from fitpilot.planning import tasks as tg
+
+END = "end"
+
+
+def _task_graph_text(tasks: list[Task]) -> str:
+    if not tasks:
+        return "(empty: new user)"
+    return "\n".join(f"- {t.id} [{t.status}] owner={t.owner} deps={t.depends_on} reason={t.reason}" for t in tasks)
+
+
+def _profile_text(state: FitState) -> str:
+    p = state.get("profile") or UserProfile()
+    known = {k: v for k, v in p.model_dump().items() if v not in (None, [], "")}
+    return short(known, 600) if known else "(nothing known yet)"
+
+
+def _llm_patch(state: FitState, tracer: Tracer, trigger: str, text: str, tasks: list[Task]) -> PlanPatch:
+    program = state.get("program")
+    user = (f"Trigger: {trigger}\nUser text: {text}\n\nKnown profile: {_profile_text(state)}\n"
+            f"Current plan version: {program.version if program else 'none'}\n"
+            f"Current task graph:\n{_task_graph_text(tasks)}\n\nTask catalogue:\n{tg.catalog_for_prompt()}\n\n"
+            "Return the PlanPatch.")
+    try:
+        patch = structured_call(get_llm(), "planner", system_prompt("planner"), user, PlanPatch)
+        tracer("llm", f"planner proposed {[p.type for p in patch.add]} cancel={patch.cancel_types}: "
+                      f"{short(patch.rationale, 200)}")
+        return patch
+    except LLMError as exc:
+        tracer("error", f"planner LLM failed ({short(str(exc), 120)}); using fallback plan")
+        if not tasks:
+            return tg.default_onboarding_patch(text)
+        return PlanPatch(goal_summary="", add=[], rationale="fallback: no change")
+
+
+def _forward(text: str, added: list[Task], inbox: list, tracer: Tracer, is_feedback: bool) -> list:
+    """Send the user's words to the agents that must act on them (typed messages, see D03)."""
+    owners = {t.owner for t in added}
+    msgs = []
+    if "intake" in owners:
+        msgs.append(new_msg("planner", "intake", "user_request", text))
+    if is_feedback and "program_designer" in owners:
+        msgs.append(new_msg("planner", "program_designer", "user_feedback", text))
+    for m in msgs:
+        trace_message(tracer, m)
+    return inbox + msgs
+
+
+def planner_node(state: FitState) -> dict:
+    T = Tracer("planner")
+    out: dict = {}
+    tasks = list(state.get("tasks") or [])
+    inbox = list(state.get("inbox") or [])
+    chat: list[ChatMsg] = []
+
+    if "profile" not in state:  # first visit: initialise the shared state
+        out.update(profile=UserProfile(), intake=IntakeState(), program=None, program_history=[], review=None,
+                   review_count=0, approved_version=None, pending=None)
+        T("info", "new user: state initialised")
+
+    if state.get("status") in {"referred"}:
+        return {**out, "next": END, "trace": T.events}
+
+    # ---- 1. new free-text input from the user
+    text = state.get("user_input")
+    if text:
+        out["user_input"] = None
+        out["review_count"] = 0
+        chat.append(ChatMsg(role="user", text=text))
+        trigger = "new goal" if not tasks else "user message while a plan exists"
+        patch = _llm_patch(state, T, trigger, text, tasks)
+        if not tasks:
+            out["goal_summary"] = patch.goal_summary
+            if not any(p.type == "gather_requirements" for p in patch.add):
+                patch.add.insert(0, TaskProposal(type="gather_requirements", reason="every new user needs a profile"))
+                T("validator", "inserted gather_requirements: every new user starts with intake")
+        tasks, inbox = _apply(tasks, patch, inbox, T, text, "user" if tasks else "goal", chat)
+
+    # ---- 2. messages addressed to the planner (approval feedback, escalations, answers)
+    for msg in unread({"inbox": inbox}, "planner"):
+        inbox = mark_read(inbox, {msg.id})
+        trace_message(T, msg)
+        if msg.kind == "conflict":
+            out["pending"] = Pending(kind="question", task_id="planner", asked_by="planner",
+                                     text=msg.text, topics=["conflict"])
+            out.update(tasks=tasks, inbox=inbox, next="human", status="awaiting_user")
+            T("route", "asking the user how to resolve a conflict -> human")
+            return {**out, "chat": chat, "trace": T.events}
+        patch = _llm_patch(state, T, f"user feedback ({(msg.payload or {}).get('decision', msg.kind)})",
+                           msg.text, tasks)
+        out["review_count"] = 0   # new direction from the user: the designer gets fresh revision attempts
+        tasks, inbox = _apply(tasks, patch, inbox, T, msg.text, "feedback", chat)
+
+    out.update(tasks=tasks, inbox=inbox)
+
+    # ---- 3. dispatch
+    pending = out.get("pending", state.get("pending"))
+    if pending is not None:
+        T("route", f"waiting for the user ({pending.kind}) -> human")
+        return {**out, "next": "human", "status": "awaiting_user", "chat": chat, "trace": T.events}
+
+    for t in tg.blocked(tasks):
+        tasks = tg.set_status(tasks, t.id, "cancelled", "a dependency failed or was cancelled")
+        T("validator", f"cancelled {t.id}: a dependency failed or was cancelled")
+    out["tasks"] = tasks
+
+    nxt = tg.next_ready(tasks)
+    if nxt is None:
+        open_tasks = [t for t in tasks if t.status in tg.OPEN]
+        if open_tasks:
+            T("error", f"no task can run but {len(open_tasks)} are open: {[t.id for t in open_tasks]}")
+            return {**out, "next": END, "status": "failed", "chat": chat, "trace": T.events}
+        T("route", "all tasks finished -> end")
+        status = "approved" if state.get("approved_version") else state.get("status", "planning")
+        return {**out, "next": END, "status": status, "current_task": None, "chat": chat, "trace": T.events}
+
+    out["tasks"] = tg.set_status(tasks, nxt.id, "in_progress")
+    T("route", f"next: {nxt.id} -> {nxt.owner} ({nxt.reason})", {"task": nxt.id})
+    return {**out, "next": nxt.owner, "current_task": nxt.id, "status": "planning", "chat": chat,
+            "trace": T.events}
+
+
+def _apply(tasks: list[Task], patch: PlanPatch, inbox: list, T: Tracer, text: str, triggered_by: str,
+           chat: list[ChatMsg]) -> tuple[list[Task], list]:
+    """Validate + apply a patch, log the validator's decisions, forward the user's words."""
+    try:
+        res = tg.apply_patch(tasks, patch, triggered_by=triggered_by)
+    except ValueError as exc:  # cycle: refuse the whole patch
+        T("error", f"patch rejected: {exc}")
+        return tasks, inbox
+    for note in res.notes:
+        T("validator", note)
+    if res.added:
+        T("plan", f"added {[t.id for t in res.added]}: {short(patch.rationale, 160)}",
+          {"added": [t.model_dump() for t in res.added], "rationale": patch.rationale})
+    elif patch.rationale:
+        chat.append(ChatMsg(role="assistant", agent="planner", text=patch.rationale))
+    inbox = _forward(text, res.added, inbox, T, is_feedback=triggered_by != "goal")
+    return res.tasks, inbox

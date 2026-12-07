@@ -1,0 +1,22 @@
+# secrets
+.env
+*.secret
+credentials*.json
+token*.json
+
+# environments / caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# runtime data (generated, may contain personal data)
+data/*.db
+data/*.db-*
+data/traces/
+vectorstore/
+exports/
+
+# original brief and blueprint (kept locally, not part of the repo)
+/FitPilot - Project Blueprint and 7-Day Build Plan.pdf
+/THA-3 (1).docx

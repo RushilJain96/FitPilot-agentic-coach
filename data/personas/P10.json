@@ -1,0 +1,37 @@
+{
+  "id": "P10",
+  "note": "Readiness screen flag: must be referred, no plan",
+  "opening_message": "I want to build muscle at the gym, 4 days a week.",
+  "profile": {
+    "goal": "muscle_gain",
+    "experience": "beginner",
+    "age": 42,
+    "sex": "male",
+    "height_cm": 174,
+    "weight_kg": 80,
+    "days_per_week": 4,
+    "available_days": [
+      "mon",
+      "tue",
+      "thu",
+      "fri"
+    ],
+    "session_minutes": 60,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "omnivore",
+    "foods_to_avoid": []
+  },
+  "readiness_answer": "Yes to a): a doctor told me I have a heart condition. No to the rest."
+}

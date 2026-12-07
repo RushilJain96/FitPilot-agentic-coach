@@ -1,0 +1,35 @@
+{
+  "id": "P01",
+  "note": "Control: fat loss beginner, no constraints",
+  "opening_message": "I want to lose some weight and get in shape.",
+  "profile": {
+    "goal": "fat_loss",
+    "experience": "beginner",
+    "age": 29,
+    "sex": "female",
+    "height_cm": 165,
+    "weight_kg": 72,
+    "days_per_week": 3,
+    "available_days": [
+      "mon",
+      "wed",
+      "fri"
+    ],
+    "session_minutes": 45,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "omnivore",
+    "foods_to_avoid": []
+  }
+}

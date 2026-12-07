@@ -1,0 +1,56 @@
+# FitPilot settings. Every safety limit names the source it comes from.
+# Sources are checked against the knowledge base in M2 (see docs/DECISIONS.md).
+
+llm:
+  temperature: 0.2
+  max_tool_iterations: 4        # tool-calling rounds per agent task before it must answer
+
+planning:
+  max_revisions: 2              # Safety Reviewer revise loops before the user is asked
+  max_intake_rounds: 8          # follow-up rounds before Intake gives up
+
+training:
+  warmup_minutes: 8
+  seconds_per_set: 40           # average working time of one set
+  rest_seconds: {main: 150, accessory: 75}
+  # Upper bound on weekly hard sets per muscle (primary = 1 set, secondary = 0.5).
+  # Source: Schoenfeld, Ogborn & Krieger 2017 dose-response meta-analysis; ACSM 2009
+  # progression models. Conservative caps for beginners.
+  weekly_sets_cap: {beginner: 14, intermediate: 20, advanced: 24}
+  # Shortest session that can reasonably serve each goal (used to detect conflicts).
+  min_session_minutes_by_goal: {strength: 45, muscle_gain: 35, fat_loss: 25, general_fitness: 20}
+  max_days_per_week: 6
+
+# Joint complaint -> exercise tags that are excluded. Source: exercise-modification
+# principles document in knowledge_base/safety (M2).
+injury_tags:
+  knee: [deep_knee_flexion, knee_impact]
+  shoulder: [overhead, shoulder_extension]
+  lower_back: [spinal_load]
+  wrist: [wrist_extension]
+  elbow: [elbow_stress]
+  hip: [deep_knee_flexion, high_impact]
+  ankle: [knee_impact, high_impact]
+  neck: [spinal_load, overhead]
+
+scope:
+  min_age: 18
+  # Backstop for rule R3: these words in the user's own text trigger an explicit follow-up
+  # question, even if the LLM extracted no medical condition.
+  out_of_scope_keywords:
+    - pregnan
+    - postpartum
+    - eating disorder
+    - anorexi
+    - bulimi
+    - diabet
+    - heart condition
+    - heart disease
+    - cardiac
+    - high blood pressure
+    - hypertension
+    - rehab
+    - surgery
+    - epilep
+    - cancer
+    - chemo

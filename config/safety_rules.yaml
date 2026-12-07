@@ -1,0 +1,35 @@
+# FitPilot safety rules. The checks themselves are code in fitpilot/safety/rules.py;
+# this file holds ids, actions, user-facing wording and sources (sources filled in M2).
+
+referral_message: >
+  Thanks for telling me. Based on your answers, FitPilot is not the right tool to plan your
+  training safely: it is a general-wellness coach for healthy adults. Please speak to a
+  doctor, physiotherapist or other qualified professional first; once they clear you for
+  exercise, I'm happy to help within their advice.
+
+rules:
+  R1: {name: Readiness screen, applies_to: profile, action: refer,
+       check: "Any 'yes' answer on the pre-exercise readiness questions"}
+  R2: {name: Age, applies_to: profile, action: refer, check: "Age under 18"}
+  R3: {name: Scope, applies_to: profile, action: refer,
+       check: "Pregnancy, rehabilitation, chronic medical condition or eating disorder"}
+  R4: {name: Contraindication, applies_to: program, action: revise,
+       check: "Exercise carries a joint tag excluded by a stated injury"}
+  R5: {name: Time fit, applies_to: program, action: revise,
+       check: "Estimated session minutes exceed the user's limit (any week)"}
+  R6: {name: Schedule, applies_to: program, action: revise,
+       check: "More sessions than days available, a session on an unavailable day, or the same muscles trained hard on consecutive days"}
+  R7: {name: Volume, applies_to: program, action: revise,
+       check: "Weekly sets per muscle above the experience-level cap in the peak week"}
+  R13: {name: Library and equipment, applies_to: program, action: revise,
+        check: "Exercise not in the library, or needs equipment the user does not have"}
+  # R8-R12 arrive with nutrition, RAG and the progress loop (M2-M3).
+
+readiness_questions:
+  - Has a doctor ever said you have a heart condition or high blood pressure?
+  - Do you feel pain in your chest at rest, during daily activities, or when you exercise?
+  - Do you lose balance because of dizziness, or have you lost consciousness in the last 12 months?
+  - Have you been diagnosed with another chronic medical condition (other than heart disease or high blood pressure)?
+  - Are you currently taking prescribed medication for a chronic medical condition?
+  - Do you have a bone, joint or soft-tissue problem that a doctor has told you could get worse with more activity?
+  - Has a doctor ever said you should only do medically supervised physical activity?

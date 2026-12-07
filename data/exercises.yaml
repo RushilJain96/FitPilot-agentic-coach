@@ -1,0 +1,106 @@
+# FitPilot exercise library: hand-curated, every exercise carries joint tags.
+# Tags: deep_knee_flexion, knee_impact, high_impact, overhead, shoulder_extension,
+#       spinal_load, wrist_extension, elbow_stress
+# Equipment lists are ALL required. "bodyweight" is always available.
+# Muscles: primary counts 1 set toward weekly volume, secondary 0.5.
+
+# ---------------- squat
+- {id: barbell_back_squat, name: Barbell back squat, pattern: squat, primary: [quads, glutes], secondary: [core], equipment: [barbell], level: intermediate, tags: [deep_knee_flexion, spinal_load]}
+- {id: front_squat, name: Barbell front squat, pattern: squat, primary: [quads], secondary: [glutes, core], equipment: [barbell], level: intermediate, tags: [deep_knee_flexion, spinal_load, wrist_extension]}
+- {id: goblet_squat, name: Goblet squat (dumbbell), pattern: squat, primary: [quads, glutes], secondary: [core], equipment: [dumbbell], level: beginner, tags: [deep_knee_flexion]}
+- {id: kettlebell_goblet_squat, name: Goblet squat (kettlebell), pattern: squat, primary: [quads, glutes], secondary: [core], equipment: [kettlebell], level: beginner, tags: [deep_knee_flexion]}
+- {id: leg_press, name: Leg press (controlled depth), pattern: squat, primary: [quads, glutes], secondary: [], equipment: [machine], level: beginner, tags: []}
+- {id: hack_squat, name: Hack squat machine, pattern: squat, primary: [quads], secondary: [glutes], equipment: [machine], level: intermediate, tags: [deep_knee_flexion]}
+- {id: dumbbell_box_squat, name: Dumbbell box squat to bench height, pattern: squat, primary: [quads, glutes], secondary: [], equipment: [dumbbell, bench], level: beginner, tags: []}
+- {id: bodyweight_box_squat, name: Bodyweight box squat to chair height, pattern: squat, primary: [quads, glutes], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: bodyweight_squat, name: Bodyweight squat, pattern: squat, primary: [quads, glutes], secondary: [], equipment: [bodyweight], level: beginner, tags: [deep_knee_flexion]}
+- {id: band_squat, name: Banded squat, pattern: squat, primary: [quads, glutes], secondary: [], equipment: [bands], level: beginner, tags: [deep_knee_flexion]}
+- {id: wall_sit, name: Wall sit, pattern: squat, primary: [quads], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: leg_extension, name: Leg extension machine, pattern: knee_extension, primary: [quads], secondary: [], equipment: [machine], level: beginner, tags: []}
+
+# ---------------- hinge / posterior chain
+- {id: barbell_deadlift, name: Barbell deadlift, pattern: hinge, primary: [hamstrings, glutes, back], secondary: [core], equipment: [barbell], level: intermediate, tags: [spinal_load]}
+- {id: barbell_rdl, name: Barbell Romanian deadlift, pattern: hinge, primary: [hamstrings, glutes], secondary: [back], equipment: [barbell], level: intermediate, tags: [spinal_load]}
+- {id: dumbbell_rdl, name: Dumbbell Romanian deadlift, pattern: hinge, primary: [hamstrings, glutes], secondary: [back], equipment: [dumbbell], level: beginner, tags: [spinal_load]}
+- {id: kettlebell_swing, name: Kettlebell swing, pattern: hinge, primary: [glutes, hamstrings], secondary: [core], equipment: [kettlebell], level: intermediate, tags: [spinal_load]}
+- {id: single_leg_rdl, name: Single-leg Romanian deadlift (bodyweight), pattern: hinge, primary: [hamstrings, glutes], secondary: [core], equipment: [bodyweight], level: beginner, tags: []}
+- {id: band_pull_through, name: Band pull-through, pattern: hinge, primary: [glutes, hamstrings], secondary: [], equipment: [bands], level: beginner, tags: []}
+- {id: barbell_hip_thrust, name: Barbell hip thrust, pattern: glute, primary: [glutes], secondary: [hamstrings], equipment: [barbell, bench], level: intermediate, tags: []}
+- {id: dumbbell_hip_thrust, name: Dumbbell hip thrust, pattern: glute, primary: [glutes], secondary: [hamstrings], equipment: [dumbbell, bench], level: beginner, tags: []}
+- {id: glute_bridge, name: Glute bridge, pattern: glute, primary: [glutes], secondary: [hamstrings], equipment: [bodyweight], level: beginner, tags: []}
+- {id: band_lateral_walk, name: Banded lateral walk, pattern: glute, primary: [glutes], secondary: [], equipment: [bands], level: beginner, tags: []}
+- {id: seated_leg_curl, name: Seated leg curl machine, pattern: knee_flexion, primary: [hamstrings], secondary: [], equipment: [machine], level: beginner, tags: []}
+- {id: back_extension, name: Back extension (45-degree bench), pattern: hinge, primary: [back, glutes], secondary: [hamstrings], equipment: [machine], level: beginner, tags: [spinal_load]}
+
+# ---------------- lunge / single leg
+- {id: dumbbell_walking_lunge, name: Dumbbell walking lunge, pattern: lunge, primary: [quads, glutes], secondary: [], equipment: [dumbbell], level: intermediate, tags: [deep_knee_flexion, knee_impact]}
+- {id: reverse_lunge, name: Reverse lunge (bodyweight), pattern: lunge, primary: [quads, glutes], secondary: [], equipment: [bodyweight], level: beginner, tags: [deep_knee_flexion]}
+- {id: dumbbell_reverse_lunge, name: Dumbbell reverse lunge, pattern: lunge, primary: [quads, glutes], secondary: [], equipment: [dumbbell], level: beginner, tags: [deep_knee_flexion]}
+- {id: bulgarian_split_squat, name: Bulgarian split squat, pattern: lunge, primary: [quads, glutes], secondary: [], equipment: [dumbbell, bench], level: intermediate, tags: [deep_knee_flexion]}
+- {id: dumbbell_step_up, name: Dumbbell step-up (knee-height box), pattern: lunge, primary: [quads, glutes], secondary: [], equipment: [dumbbell, bench], level: beginner, tags: []}
+- {id: barbell_lunge, name: Barbell lunge, pattern: lunge, primary: [quads, glutes], secondary: [], equipment: [barbell], level: intermediate, tags: [deep_knee_flexion, knee_impact, spinal_load]}
+
+# ---------------- horizontal push
+- {id: barbell_bench_press, name: Barbell bench press, pattern: horizontal_push, primary: [chest], secondary: [triceps, shoulders], equipment: [barbell, bench], level: intermediate, tags: []}
+- {id: dumbbell_bench_press, name: Dumbbell bench press, pattern: horizontal_push, primary: [chest], secondary: [triceps, shoulders], equipment: [dumbbell, bench], level: beginner, tags: []}
+- {id: incline_dumbbell_press, name: Incline dumbbell press, pattern: horizontal_push, primary: [chest, shoulders], secondary: [triceps], equipment: [dumbbell, bench], level: beginner, tags: []}
+- {id: machine_chest_press, name: Machine chest press, pattern: horizontal_push, primary: [chest], secondary: [triceps, shoulders], equipment: [machine], level: beginner, tags: []}
+- {id: push_up, name: Push-up, pattern: horizontal_push, primary: [chest], secondary: [triceps, shoulders, core], equipment: [bodyweight], level: beginner, tags: [wrist_extension]}
+- {id: incline_push_up, name: Incline push-up (hands on bench), pattern: horizontal_push, primary: [chest], secondary: [triceps, shoulders], equipment: [bodyweight], level: beginner, tags: [wrist_extension]}
+- {id: band_chest_press, name: Banded chest press, pattern: horizontal_push, primary: [chest], secondary: [triceps], equipment: [bands], level: beginner, tags: []}
+- {id: cable_fly, name: Cable chest fly, pattern: horizontal_push, primary: [chest], secondary: [], equipment: [cable], level: beginner, tags: [shoulder_extension]}
+
+# ---------------- vertical push
+- {id: barbell_overhead_press, name: Barbell overhead press, pattern: vertical_push, primary: [shoulders], secondary: [triceps, core], equipment: [barbell], level: intermediate, tags: [overhead, spinal_load]}
+- {id: dumbbell_shoulder_press, name: Seated dumbbell shoulder press, pattern: vertical_push, primary: [shoulders], secondary: [triceps], equipment: [dumbbell, bench], level: beginner, tags: [overhead]}
+- {id: machine_shoulder_press, name: Machine shoulder press, pattern: vertical_push, primary: [shoulders], secondary: [triceps], equipment: [machine], level: beginner, tags: [overhead]}
+- {id: landmine_press, name: Half-kneeling landmine press, pattern: vertical_push, primary: [shoulders, chest], secondary: [triceps, core], equipment: [barbell], level: beginner, tags: []}
+- {id: pike_push_up, name: Pike push-up, pattern: vertical_push, primary: [shoulders], secondary: [triceps], equipment: [bodyweight], level: intermediate, tags: [overhead, wrist_extension]}
+- {id: band_overhead_press, name: Banded overhead press, pattern: vertical_push, primary: [shoulders], secondary: [triceps], equipment: [bands], level: beginner, tags: [overhead]}
+- {id: dumbbell_lateral_raise, name: Dumbbell lateral raise, pattern: lateral_delt, primary: [shoulders], secondary: [], equipment: [dumbbell], level: beginner, tags: []}
+- {id: band_lateral_raise, name: Banded lateral raise, pattern: lateral_delt, primary: [shoulders], secondary: [], equipment: [bands], level: beginner, tags: []}
+
+# ---------------- horizontal pull
+- {id: barbell_row, name: Barbell bent-over row, pattern: horizontal_pull, primary: [back], secondary: [biceps], equipment: [barbell], level: intermediate, tags: [spinal_load]}
+- {id: dumbbell_row, name: One-arm dumbbell row, pattern: horizontal_pull, primary: [back], secondary: [biceps], equipment: [dumbbell, bench], level: beginner, tags: []}
+- {id: seated_cable_row, name: Seated cable row, pattern: horizontal_pull, primary: [back], secondary: [biceps], equipment: [cable], level: beginner, tags: []}
+- {id: chest_supported_row, name: Chest-supported machine row, pattern: horizontal_pull, primary: [back], secondary: [biceps], equipment: [machine], level: beginner, tags: []}
+- {id: inverted_row, name: Inverted row (low bar), pattern: horizontal_pull, primary: [back], secondary: [biceps], equipment: [pullup_bar], level: beginner, tags: []}
+- {id: band_row, name: Banded row, pattern: horizontal_pull, primary: [back], secondary: [biceps], equipment: [bands], level: beginner, tags: []}
+- {id: band_face_pull, name: Banded face pull, pattern: rear_delt, primary: [shoulders], secondary: [back], equipment: [bands], level: beginner, tags: []}
+- {id: cable_face_pull, name: Cable face pull, pattern: rear_delt, primary: [shoulders], secondary: [back], equipment: [cable], level: beginner, tags: []}
+
+# ---------------- vertical pull
+- {id: pull_up, name: Pull-up, pattern: vertical_pull, primary: [back], secondary: [biceps], equipment: [pullup_bar], level: intermediate, tags: [overhead]}
+- {id: lat_pulldown, name: Lat pulldown, pattern: vertical_pull, primary: [back], secondary: [biceps], equipment: [cable], level: beginner, tags: [overhead]}
+- {id: assisted_pull_up, name: Assisted pull-up machine, pattern: vertical_pull, primary: [back], secondary: [biceps], equipment: [machine], level: beginner, tags: [overhead]}
+- {id: band_lat_pulldown, name: Banded lat pulldown, pattern: vertical_pull, primary: [back], secondary: [biceps], equipment: [bands], level: beginner, tags: [overhead]}
+
+# ---------------- arms
+- {id: dumbbell_curl, name: Dumbbell biceps curl, pattern: biceps, primary: [biceps], secondary: [], equipment: [dumbbell], level: beginner, tags: []}
+- {id: cable_curl, name: Cable biceps curl, pattern: biceps, primary: [biceps], secondary: [], equipment: [cable], level: beginner, tags: []}
+- {id: band_curl, name: Banded biceps curl, pattern: biceps, primary: [biceps], secondary: [], equipment: [bands], level: beginner, tags: []}
+- {id: cable_pushdown, name: Cable triceps pushdown, pattern: triceps, primary: [triceps], secondary: [], equipment: [cable], level: beginner, tags: []}
+- {id: dumbbell_overhead_extension, name: Dumbbell overhead triceps extension, pattern: triceps, primary: [triceps], secondary: [], equipment: [dumbbell], level: beginner, tags: [overhead, elbow_stress]}
+- {id: band_pushdown, name: Banded triceps pushdown, pattern: triceps, primary: [triceps], secondary: [], equipment: [bands], level: beginner, tags: []}
+- {id: bench_dip, name: Bench dip, pattern: triceps, primary: [triceps], secondary: [chest], equipment: [bench], level: beginner, tags: [shoulder_extension, wrist_extension]}
+
+# ---------------- core
+- {id: plank, name: Forearm plank, pattern: core, primary: [core], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: side_plank, name: Side plank, pattern: core, primary: [core], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: dead_bug, name: Dead bug, pattern: core, primary: [core], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: bird_dog, name: Bird dog, pattern: core, primary: [core], secondary: [back], equipment: [bodyweight], level: beginner, tags: [wrist_extension]}
+- {id: cable_pallof_press, name: Cable Pallof press, pattern: core, primary: [core], secondary: [], equipment: [cable], level: beginner, tags: []}
+- {id: band_pallof_press, name: Banded Pallof press, pattern: core, primary: [core], secondary: [], equipment: [bands], level: beginner, tags: []}
+- {id: hanging_knee_raise, name: Hanging knee raise, pattern: core, primary: [core], secondary: [], equipment: [pullup_bar], level: intermediate, tags: [overhead]}
+
+# ---------------- calves
+- {id: standing_calf_raise, name: Standing calf raise, pattern: calves, primary: [calves], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: seated_calf_raise, name: Seated calf raise machine, pattern: calves, primary: [calves], secondary: [], equipment: [machine], level: beginner, tags: []}
+
+# ---------------- conditioning
+- {id: incline_walk, name: Incline treadmill walk (10-15 min), pattern: conditioning, primary: [cardio], secondary: [], equipment: [cardio_machine], level: beginner, tags: []}
+- {id: bike_intervals, name: Stationary bike intervals (10-15 min), pattern: conditioning, primary: [cardio], secondary: [], equipment: [cardio_machine], level: beginner, tags: []}
+- {id: rowing_machine, name: Rowing machine (10 min steady), pattern: conditioning, primary: [cardio], secondary: [back], equipment: [cardio_machine], level: beginner, tags: []}
+- {id: brisk_walk, name: Brisk outdoor walk (15-20 min), pattern: conditioning, primary: [cardio], secondary: [], equipment: [bodyweight], level: beginner, tags: []}
+- {id: jumping_jacks, name: Jumping jacks circuit, pattern: conditioning, primary: [cardio], secondary: [], equipment: [bodyweight], level: beginner, tags: [high_impact, knee_impact]}

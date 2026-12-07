@@ -1,0 +1,40 @@
+{
+  "id": "P06",
+  "note": "Changing availability: asks for 5 days but only 3 free (conflict)",
+  "opening_message": "I want to bulk up, 5 days a week. I'm only free Monday, Wednesday and Friday evenings though.",
+  "profile": {
+    "goal": "muscle_gain",
+    "experience": "beginner",
+    "age": 20,
+    "sex": "male",
+    "height_cm": 175,
+    "weight_kg": 64,
+    "days_per_week": 5,
+    "available_days": [
+      "mon",
+      "wed",
+      "fri"
+    ],
+    "session_minutes": 60,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "omnivore",
+    "foods_to_avoid": [
+      "dairy"
+    ]
+  },
+  "conflict_answers": {
+    "days_vs_availability": "Okay, let's do 3 days a week then."
+  }
+}

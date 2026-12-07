@@ -1,0 +1,36 @@
+import pytest
+
+from fitpilot.core.llm import ScriptedLLM, set_llm
+from fitpilot.core.state import PlannedExercise, Session, TrainingBlock, UserProfile
+from fitpilot.sim.fake_llm import default_responder
+
+
+@pytest.fixture(autouse=True)
+def offline_llm(monkeypatch):
+    """Every test runs on the scripted LLM: deterministic and no API quota."""
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.delenv("FAULT_INJECT", raising=False)
+    monkeypatch.delenv("FITPILOT_DEMO_FLAW", raising=False)
+    llm = ScriptedLLM(default_responder)
+    set_llm(llm)
+    yield llm
+    set_llm(None)
+
+
+@pytest.fixture
+def profile() -> UserProfile:
+    return UserProfile(age=30, goal="muscle_gain", experience="beginner", days_per_week=3,
+                       available_days=["mon", "wed", "fri"], session_minutes=60,
+                       equipment=["dumbbell", "bench", "machine", "cable"], injuries=[], medical_conditions=[],
+                       readiness_flags=[])
+
+
+def make_block(sessions: list[Session], limit: int | None = 60) -> TrainingBlock:
+    from fitpilot.agents.designer import expand_weeks
+
+    return TrainingBlock(version=1, split_id="test", rationale="", sessions=sessions,
+                         weeks=expand_weeks(sessions, limit))
+
+
+def ex(eid: str, sets: int = 3, role: str = "accessory") -> PlannedExercise:
+    return PlannedExercise(exercise_id=eid, sets=sets, role=role, rep_low=8, rep_high=12, rir=2)

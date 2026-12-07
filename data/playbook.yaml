@@ -1,0 +1,73 @@
+# FitPilot programming playbook (structured form). The prose version with sources goes
+# into knowledge_base/playbook in M2 so the agents can cite it.
+#
+# Slot notation: "<role>:<pattern>"  role = main | acc (accessory)
+
+goals:
+  strength:        {main_reps: [3, 6],  acc_reps: [6, 10]}
+  muscle_gain:     {main_reps: [6, 10], acc_reps: [8, 15]}
+  fat_loss:        {main_reps: [8, 12], acc_reps: [10, 15]}
+  general_fitness: {main_reps: [8, 12], acc_reps: [10, 15]}
+
+rir:                     # reps in reserve on working sets
+  beginner:     [2, 3]
+  intermediate: [1, 3]
+  advanced:     [0, 2]
+
+sets:                    # working sets per exercise in week 1
+  main: [2, 4]
+  acc:  [2, 3]
+
+progression:
+  week2: "Same sets; add reps toward the top of the range, then load (double progression); RIR -1"
+  week3: "+1 set on main lifts when the session still fits the time limit"
+  week4: "Deload: about 60% of the sets, RIR +2"
+
+splits:
+  - id: full_body_2
+    days: 2
+    sessions:
+      - {name: Full body A, slots: ["main:squat", "main:horizontal_push", "main:horizontal_pull", "acc:hinge", "acc:core"]}
+      - {name: Full body B, slots: ["main:hinge", "main:vertical_push", "main:vertical_pull", "acc:lunge", "acc:core"]}
+
+  - id: full_body_3
+    days: 3
+    sessions:
+      - {name: Full body A, slots: ["main:squat", "main:horizontal_push", "main:horizontal_pull", "acc:glute", "acc:core"]}
+      - {name: Full body B, slots: ["main:hinge", "main:vertical_push", "main:vertical_pull", "acc:lunge", "acc:core"]}
+      - {name: Full body C, slots: ["main:lunge", "main:horizontal_push", "main:horizontal_pull", "acc:rear_delt", "acc:biceps"]}
+
+  - id: upper_lower_4
+    days: 4
+    sessions:
+      - {name: Upper A, slots: ["main:horizontal_push", "main:horizontal_pull", "acc:vertical_push", "acc:vertical_pull", "acc:biceps", "acc:triceps"]}
+      - {name: Lower A, slots: ["main:squat", "main:hinge", "acc:lunge", "acc:knee_flexion", "acc:calves", "acc:core"]}
+      - {name: Upper B, slots: ["main:vertical_push", "main:vertical_pull", "acc:horizontal_push", "acc:horizontal_pull", "acc:lateral_delt", "acc:rear_delt"]}
+      - {name: Lower B, slots: ["main:hinge", "main:lunge", "acc:squat", "acc:glute", "acc:calves", "acc:core"]}
+
+  - id: upper_lower_push_pull_legs_5
+    days: 5
+    sessions:
+      - {name: Upper, slots: ["main:horizontal_push", "main:horizontal_pull", "acc:vertical_push", "acc:vertical_pull", "acc:core"]}
+      - {name: Lower, slots: ["main:squat", "main:hinge", "acc:lunge", "acc:calves", "acc:core"]}
+      - {name: Push, slots: ["main:vertical_push", "acc:horizontal_push", "acc:lateral_delt", "acc:triceps"]}
+      - {name: Pull, slots: ["main:vertical_pull", "acc:horizontal_pull", "acc:rear_delt", "acc:biceps"]}
+      - {name: Legs, slots: ["main:hinge", "acc:squat", "acc:glute", "acc:knee_flexion", "acc:calves"]}
+
+  - id: push_pull_legs_6
+    days: 6
+    sessions:
+      - {name: Push A, slots: ["main:horizontal_push", "acc:vertical_push", "acc:lateral_delt", "acc:triceps"]}
+      - {name: Pull A, slots: ["main:horizontal_pull", "acc:vertical_pull", "acc:rear_delt", "acc:biceps"]}
+      - {name: Legs A, slots: ["main:squat", "acc:hinge", "acc:knee_flexion", "acc:calves"]}
+      - {name: Push B, slots: ["main:vertical_push", "acc:horizontal_push", "acc:lateral_delt", "acc:triceps"]}
+      - {name: Pull B, slots: ["main:vertical_pull", "acc:horizontal_pull", "acc:rear_delt", "acc:biceps"]}
+      - {name: Legs B, slots: ["main:hinge", "acc:lunge", "acc:glute", "acc:core"]}
+
+  - id: full_body_conditioning_3
+    days: 3
+    goals: [fat_loss, general_fitness]
+    sessions:
+      - {name: Strength + conditioning A, slots: ["main:squat", "main:horizontal_push", "main:horizontal_pull", "acc:conditioning"]}
+      - {name: Strength + conditioning B, slots: ["main:hinge", "main:vertical_push", "main:vertical_pull", "acc:conditioning"]}
+      - {name: Strength + conditioning C, slots: ["main:lunge", "main:horizontal_push", "acc:glute", "acc:conditioning"]}

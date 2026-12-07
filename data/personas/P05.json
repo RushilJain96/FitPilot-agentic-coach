@@ -1,0 +1,34 @@
+{
+  "id": "P05",
+  "note": "Runner who wants 2 strength days",
+  "opening_message": "I run 3 times a week and want 2 strength sessions to support my running.",
+  "profile": {
+    "goal": "general_fitness",
+    "experience": "beginner",
+    "age": 27,
+    "sex": "female",
+    "height_cm": 168,
+    "weight_kg": 60,
+    "days_per_week": 2,
+    "available_days": [
+      "tue",
+      "fri"
+    ],
+    "session_minutes": 45,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "omnivore",
+    "foods_to_avoid": []
+  }
+}

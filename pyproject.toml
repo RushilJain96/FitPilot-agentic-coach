@@ -1,0 +1,34 @@
+[project]
+name = "fitpilot"
+version = "0.1.0"
+description = "FitPilot: a multi-agent fitness, nutrition and recovery coach (THA-3, Intro to LLMs)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "langgraph>=1.2",
+    "langgraph-checkpoint-sqlite>=3.1",
+    "langchain-core>=1.9",
+    "langchain-google-genai>=4.5",
+    "langchain-groq>=1.2",
+    "pydantic>=2.10",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "rich>=13.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+fitpilot = "fitpilot.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["fitpilot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,40 @@
+{
+  "id": "P07",
+  "note": "Shoulder discomfort overhead",
+  "opening_message": "I want to build muscle. Intermediate, full gym, 3 days a week, an hour each. Overhead pressing bothers my shoulder.",
+  "profile": {
+    "goal": "muscle_gain",
+    "experience": "intermediate",
+    "age": 33,
+    "sex": "male",
+    "height_cm": 180,
+    "weight_kg": 82,
+    "days_per_week": 3,
+    "available_days": [
+      "mon",
+      "wed",
+      "fri"
+    ],
+    "session_minutes": 60,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [
+      {
+        "area": "shoulder",
+        "note": "discomfort when pressing overhead"
+      }
+    ],
+    "diet_type": "omnivore",
+    "foods_to_avoid": []
+  }
+}

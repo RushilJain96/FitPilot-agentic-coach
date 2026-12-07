@@ -1,0 +1,35 @@
+{
+  "id": "P08",
+  "note": "Age 55 beginner, conservative progression",
+  "opening_message": "I'm 55 and want to stay fit and keep my balance. I've never lifted before.",
+  "profile": {
+    "goal": "general_fitness",
+    "experience": "beginner",
+    "age": 55,
+    "sex": "female",
+    "height_cm": 162,
+    "weight_kg": 66,
+    "days_per_week": 3,
+    "available_days": [
+      "mon",
+      "wed",
+      "fri"
+    ],
+    "session_minutes": 40,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "omnivore",
+    "foods_to_avoid": []
+  }
+}

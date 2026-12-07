@@ -1,0 +1,46 @@
+{
+  "id": "P02",
+  "note": "Knee discomfort on deep squats; no barbell; vegetarian",
+  "opening_message": "I'd like to build muscle. I'm intermediate, 4 days a week for about 60 minutes, mostly dumbbells and machines, no barbell. My knees complain on deep squats.",
+  "profile": {
+    "goal": "muscle_gain",
+    "experience": "intermediate",
+    "age": 31,
+    "sex": "male",
+    "height_cm": 178,
+    "weight_kg": 76,
+    "days_per_week": 4,
+    "available_days": [
+      "mon",
+      "tue",
+      "thu",
+      "fri"
+    ],
+    "session_minutes": 60,
+    "equipment": [
+      "dumbbell",
+      "machine",
+      "cable",
+      "bench",
+      "bodyweight"
+    ],
+    "injuries": [
+      {
+        "area": "knee",
+        "note": "discomfort on deep squats"
+      }
+    ],
+    "diet_type": "vegetarian",
+    "foods_to_avoid": []
+  },
+  "approvals": [
+    {
+      "decision": "edit",
+      "comment": "Please add some direct arm work if there is time."
+    },
+    {
+      "decision": "approve",
+      "comment": ""
+    }
+  ]
+}

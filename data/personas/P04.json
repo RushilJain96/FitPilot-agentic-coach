@@ -1,0 +1,36 @@
+{
+  "id": "P04",
+  "note": "Strength, intermediate, travels monthly (travel weeks in M3)",
+  "opening_message": "I want to get stronger on the big lifts. I train at a full gym, 4 days a week, 75 minutes.",
+  "profile": {
+    "goal": "strength",
+    "experience": "intermediate",
+    "age": 35,
+    "sex": "male",
+    "height_cm": 182,
+    "weight_kg": 88,
+    "days_per_week": 4,
+    "available_days": [
+      "mon",
+      "tue",
+      "thu",
+      "sat"
+    ],
+    "session_minutes": 75,
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "machine",
+      "cable",
+      "bands",
+      "bench",
+      "pullup_bar",
+      "cardio_machine",
+      "bodyweight"
+    ],
+    "injuries": [],
+    "diet_type": "omnivore",
+    "foods_to_avoid": []
+  }
+}

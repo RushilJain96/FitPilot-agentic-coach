@@ -1,0 +1,225 @@
+"""FitPilot command line.
+
+    uv run fitpilot smoke                       check the LLM key, structured output and tool calling
+    uv run fitpilot chat                        talk to FitPilot yourself (resumes where you left off)
+    uv run fitpilot chat --persona P02          a simulated user answers from data/personas/P02.json
+    uv run fitpilot show                        print the stored profile, task graph and plan
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.table import Table
+
+from fitpilot.core.trace import TraceEvent
+
+console = Console()
+AGENT_STYLE = {"planner": "magenta", "intake": "cyan", "program_designer": "green", "safety_reviewer": "red",
+               "human": "yellow", "nutrition": "blue", "progress_analyst": "bright_blue"}
+KIND_LABEL = {"plan": "PLAN ", "route": "ROUTE", "tool": "TOOL ", "llm": "LLM  ", "message": "MSG  ",
+              "decision": "DECIDE", "human": "HUMAN", "validator": "CHECK", "error": "ERROR", "info": "info "}
+
+
+def print_event(ev: TraceEvent) -> None:
+    style = AGENT_STYLE.get(ev.agent, "white")
+    label = KIND_LABEL.get(ev.kind, ev.kind)
+    kind_style = "bold red" if ev.kind == "error" else "dim"
+    console.print(f"[dim]{ev.ts}[/] [{style}]{ev.agent:<16}[/] [{kind_style}]{label:<6}[/] {escape(ev.text)}")
+
+
+# ---------------------------------------------------------------- rendering
+def render_program(values: dict) -> None:
+    from fitpilot.tools import exercises as exlib
+
+    program = values.get("program")
+    if program is None:
+        return
+    for s in program.sessions:
+        t = Table(title=f"{s.name} - {s.day.upper()} (~{s.est_minutes:.0f} min)", title_justify="left",
+                  show_header=True, header_style="bold")
+        for col in ("Exercise", "Role", "Sets x reps", "RIR", "Rest"):
+            t.add_column(col)
+        for e in s.exercises:
+            info = exlib.get(e.exercise_id) or {"name": e.exercise_id}
+            rest = e.rest_seconds or (150 if e.role == "main" else 75)
+            t.add_row(info["name"], e.role, f"{e.sets} x {e.rep_low}-{e.rep_high}", str(e.rir), f"{rest}s")
+        console.print(t)
+    weeks = "\n".join(f"Week {w.week}: {w.focus}" for w in program.weeks)
+    console.print(Panel(f"{escape(program.rationale)}\n\n{escape(weeks)}",
+                        title=f"Plan v{program.version} ({program.split_id})"
+                              + (" [fallback]" if program.degraded else "")))
+
+
+def render_tasks(values: dict) -> None:
+    t = Table(title="Task graph", title_justify="left", header_style="bold")
+    for col in ("Task", "Owner", "Status", "Depends on", "Reason"):
+        t.add_column(col)
+    colors = {"done": "green", "cancelled": "dim", "failed": "red", "pending": "white", "in_progress": "yellow",
+              "waiting_human": "yellow"}
+    for task in values.get("tasks", []):
+        t.add_row(task.id, task.owner, f"[{colors.get(task.status, 'white')}]{task.status}[/]",
+                  ", ".join(task.depends_on), escape(task.reason[:60]))
+    console.print(t)
+
+
+def render_pending(p: dict) -> None:
+    title = "FitPilot asks" if p["kind"] == "question" else "Approval needed"
+    console.print(Panel(escape(p["text"]), title=title, border_style="yellow"))
+
+
+def ask_human(p: dict, values: dict):
+    if p["kind"] == "question":
+        return console.input("[bold]You:[/] ").strip() or "I'm not sure"
+    render_program(values)
+    while True:
+        choice = console.input("[bold]Approve (a), edit (e) or reject (r)?[/] ").strip().lower()
+        if choice in {"a", "approve"}:
+            return {"decision": "approve", "comment": ""}
+        if choice in {"e", "edit"}:
+            return {"decision": "edit", "comment": console.input("What should change? ").strip()}
+        if choice in {"r", "reject"}:
+            return {"decision": "reject", "comment": console.input("Why / what instead? (optional) ").strip()}
+
+
+# ---------------------------------------------------------------- commands
+def cmd_smoke(_args) -> int:
+    from langchain_core.messages import HumanMessage
+    from langchain_core.tools import tool
+    from pydantic import BaseModel
+
+    from fitpilot.agents.base import structured_call
+    from fitpilot.core.llm import LLMError, get_llm
+    from fitpilot.tools import calculators, exercises
+
+    class Pong(BaseModel):
+        message: str
+        number: int
+
+    @tool
+    def add(a: int, b: int) -> int:
+        """Add two integers."""
+        return a + b
+
+    ok = True
+    try:
+        llm = get_llm()
+        console.print(f"LLM: [bold]{llm.name}[/]")
+        pong = structured_call(llm, "smoke", "Reply briefly.", "Say hello and give the number 4.", Pong)
+        console.print(f"[green]structured output OK[/]: {pong.model_dump()}")
+        ai = llm.with_tools("smoke", [HumanMessage("Use the add tool to add 2 and 3.")], [add])
+        if ai.tool_calls:
+            console.print(f"[green]tool calling OK[/]: {ai.tool_calls[0]['name']}({ai.tool_calls[0]['args']})")
+        else:
+            console.print(f"[yellow]model answered without calling the tool[/]: {escape(str(ai.content)[:100])}")
+    except LLMError as exc:
+        ok = False
+        console.print(f"[bold red]LLM check failed[/]: {escape(str(exc))}")
+    res = exercises.search(pattern="squat", equipment={"dumbbell", "bodyweight"}, exclude_tags=["deep_knee_flexion"])
+    console.print(f"exercise_search(squat, dumbbells, knee-safe): {[r['id'] for r in res['results']]}")
+    console.print(f"training_calculator e1rm(100 kg x 5) = {calculators.epley_1rm(100, 5)} kg")
+    return 0 if ok else 1
+
+
+def cmd_chat(args) -> int:
+    from fitpilot.core.llm import get_llm
+    from fitpilot.graph import sqlite_checkpointer
+    from fitpilot.runner import Runner
+    from fitpilot.sim.persona_user import PersonaUser, load_persona
+
+    if args.flaw:
+        import os
+        os.environ["FITPILOT_DEMO_FLAW"] = "overlong_session"
+    user_id = args.user or (args.persona.upper() if args.persona else "demo")
+    sink = (lambda ev: None) if args.quiet else print_event
+    runner = Runner(user_id, sqlite_checkpointer(), on_event=sink)
+    persona = PersonaUser(load_persona(args.persona)) if args.persona else None
+    if args.new or persona:
+        runner.reset()
+    console.print(Panel(f"user: {user_id}   LLM: {get_llm().name}" + (f"   persona: {args.persona}" if persona else ""),
+                        title="FitPilot", border_style="magenta"))
+
+    pending = runner.pending()
+    if pending is None:
+        if persona:
+            first = persona.opening
+            console.print(f"[bold]You (persona):[/] {escape(first)}")
+        else:
+            prompt = "What would you like to change? " if runner.exists() else "What's your fitness goal? "
+            first = console.input(f"[bold]{prompt}[/]").strip()
+            if not first:
+                return 0
+        pending = runner.send(first)
+
+    turns = 0
+    while True:
+        while pending is not None:
+            turns += 1
+            if persona and turns > 40:
+                console.print("[bold red]Persona run stopped after 40 turns (possible loop).[/]")
+                return 1
+            render_pending(pending)
+            if persona:
+                if pending["kind"] == "approval":
+                    render_program(runner.values)
+                answer = persona.answer(pending)
+                console.print(f"[bold]You (persona):[/] {escape(str(answer))}")
+            else:
+                answer = ask_human(pending, runner.values)
+            pending = runner.resume(answer)
+        values = runner.values
+        for msg in values.get("chat", [])[-3:]:
+            if msg.role == "assistant" and msg.agent in {"safety_reviewer", "planner"}:
+                console.print(Panel(escape(msg.text), border_style="cyan"))
+        render_tasks(values)
+        if values.get("status") == "approved":
+            render_program(values)
+        usage = get_llm().usage
+        console.print(f"[dim]status={values.get('status')}  LLM calls this run={usage.calls} {usage.by_agent}  "
+                      f"trace: data/traces/{user_id}.jsonl[/]")
+        if persona:
+            return 0
+        text = console.input("[bold]You (Enter to quit):[/] ").strip()
+        if not text:
+            return 0
+        pending = runner.send(text)
+
+
+def cmd_show(args) -> int:
+    from fitpilot.graph import sqlite_checkpointer
+    from fitpilot.runner import Runner
+
+    runner = Runner(args.user, sqlite_checkpointer(), save_trace=False)
+    values = runner.values
+    if not values:
+        console.print(f"No saved run for user '{args.user}'.")
+        return 1
+    console.print(Panel(escape(values["profile"].model_dump_json(indent=1, exclude_none=True)), title="Profile"))
+    render_tasks(values)
+    render_program(values)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(prog="fitpilot", description="FitPilot multi-agent coach")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("smoke", help="check the LLM key and tools")
+    chat = sub.add_parser("chat", help="talk to FitPilot")
+    chat.add_argument("--user", help="user / thread id (default: demo, or the persona id)")
+    chat.add_argument("--persona", help="simulate a user from data/personas (e.g. P02)")
+    chat.add_argument("--new", action="store_true", help="forget this user's saved run first")
+    chat.add_argument("--quiet", action="store_true", help="hide the live agent trace")
+    chat.add_argument("--flaw", action="store_true", help="demo: make draft v1 too long to show the review loop")
+    show = sub.add_parser("show", help="print a saved user's profile, tasks and plan")
+    show.add_argument("--user", default="demo")
+    args = parser.parse_args(argv)
+    return {"smoke": cmd_smoke, "chat": cmd_chat, "show": cmd_show}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
