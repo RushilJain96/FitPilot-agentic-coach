@@ -192,6 +192,10 @@ def planner_node(state: FitState) -> dict:
     out["tasks"] = tasks
 
     nxt = tg.next_ready(tasks)
+    if nxt is None and not any(t.status in tg.OPEN for t in tasks):
+        tasks = _close_goal_gap(state, tasks, T)       # re-plan if the user's goal is not met yet
+        out["tasks"] = tasks
+        nxt = tg.next_ready(tasks)
     if nxt is None:
         open_tasks = [t for t in tasks if t.status in tg.OPEN]
         if open_tasks:
@@ -209,6 +213,54 @@ def planner_node(state: FitState) -> dict:
     T("route", f"next: {nxt.id} -> {nxt.owner} ({nxt.reason})", {"task": nxt.id})
     return {**out, "next": nxt.owner, "current_task": nxt.id, "status": "planning", "chat": chat,
             "trace": T.events}
+
+
+def goal_gaps(state: FitState, tasks: list[Task]) -> list[tuple[str, str]]:
+    """What the user asked for that no task has produced or will produce: (task type, why).
+    Each gap is filled at most once (a task of that type, in any status, closes it), so this cannot loop."""
+    if state.get("status") == "referred" or not tasks:
+        return []
+    types = {t.type for t in tasks}
+    if any(t.type == "screen_readiness" and t.status == "failed" for t in tasks):
+        return []
+    first_words = next((m.text for m in state.get("chat") or [] if m.role == "user"), "").lower()
+    gaps = []
+    if state.get("program") is None and not types & {"design_program", "plan_nutrition"}:   # nutrition-only is a choice
+        gaps.append(("design_program", "the user asked for a training plan, but none has been designed"))
+    if state.get("nutrition") is None and "plan_nutrition" not in types and \
+            any(w in first_words for w in tg.NUTRITION_WORDS):
+        gaps.append(("plan_nutrition", "the user asked about food, but no nutrition plan has been made"))
+    return gaps
+
+
+def _close_goal_gap(state: FitState, tasks: list[Task], T: Tracer) -> list[Task]:
+    """Goal check before ending (re-planning): every task can be done while the goal is not, e.g. when the
+    Planner LLM only listed the first steps. The LLM is asked again with the gap stated; code then makes sure
+    each missing step is in the patch, so a forgetful model cannot end the run without a plan."""
+    gaps = goal_gaps(state, tasks)
+    if not gaps:
+        return tasks
+    why = "; ".join(g[1] for g in gaps)
+    T("decision", f"goal check: all tasks are done but the goal is not met ({why}); re-planning")
+    default = PlanPatch(goal_summary="", rationale=f"Goal not met: {why}.",
+                        add=[TaskProposal(type=t, reason=r) for t, r in gaps])
+    patch = _llm_patch(state, T, "goal check: all tasks are done but the goal is not met", why, tasks,
+                       fallback=default)
+    proposed = {p.type for p in patch.add}
+    for t, r in gaps:
+        if t not in proposed:
+            patch.add.append(TaskProposal(type=t, reason=r))
+            T("validator", f"inserted {t}: {r} (the planner did not add it)")
+    try:
+        res = tg.apply_patch(tasks, patch, triggered_by="goal_check")
+    except ValueError as exc:
+        T("error", f"patch rejected: {exc}")
+        return tasks
+    for note in res.notes:
+        T("validator", note)
+    T("plan", f"added {[t.id for t in res.added]}: {short(patch.rationale, 160)}",
+      {"added": [t.model_dump() for t in res.added], "rationale": patch.rationale})
+    return res.tasks
 
 
 def _apply(tasks: list[Task], patch: PlanPatch, inbox: list, T: Tracer, text: str, triggered_by: str,

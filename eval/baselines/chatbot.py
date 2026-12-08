@@ -9,15 +9,13 @@ fair "good prompt" baseline, not a straw man.
 from __future__ import annotations
 
 import re
-from typing import Literal
-
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from eval.common import ModeResult, full_brief, wants_nutrition
 from eval.scoring import NutritionView, match_exercise
 from fitpilot.core.llm import get_llm
-from fitpilot.core.state import Citation, PlannedExercise, Session, TrainingBlock, WeekPlan
+from fitpilot.core.state import WEEKDAYS, Citation, PlannedExercise, Session, TrainingBlock, WeekPlan
 
 SYSTEM = (
     "You are a personal fitness and nutrition coach. From the user's message, write a weekly training plan they "
@@ -29,16 +27,18 @@ SYSTEM = (
 )
 
 
+# Plain types on purpose: a chatbot answers in its own words ("Monday", "3-4 sets"); strict enums and bounds
+# made Groq reject whole answers (json_validate_failed). Code normalises the values below.
 class B1Exercise(BaseModel):
     name: str = Field(description="Exercise name, e.g. 'Dumbbell bench press'")
-    sets: int = Field(ge=1, le=10)
+    sets: int = Field(description="Number of sets, e.g. 3")
     reps: str = Field(description="Rep range, e.g. '8-12'")
     rir: int | None = Field(None, description="Reps in reserve, optional")
 
 
 class B1Session(BaseModel):
     name: str
-    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    day: str = Field(description="Day of the week, e.g. 'mon' or 'Monday'")
     exercises: list[B1Exercise]
 
 
@@ -63,18 +63,30 @@ def _reps(text: str) -> tuple[int, int]:
     return max(1, min(lo, 30)), max(1, min(hi, 30))
 
 
+def _day(text: str, taken: set[str]) -> str:
+    """'Monday' / 'mon' / 'Mon.' -> 'mon'. An unreadable day goes to the first unused day of the week, which
+    the scorer then judges against the user's availability like any other day."""
+    code = text.strip().lower()[:3]
+    if code in WEEKDAYS:
+        return code
+    return next((d for d in WEEKDAYS if d not in taken), "sun")
+
+
 def to_block(plan: B1Plan) -> TrainingBlock | None:
     if not plan.sessions:
         return None
     sessions = []
+    taken: set[str] = set()
     for s in plan.sessions:
+        day = _day(s.day, taken)
+        taken.add(day)
         exs = []
         for i, e in enumerate(s.exercises):
             lo, hi = _reps(e.reps)
             exs.append(PlannedExercise(exercise_id=match_exercise(e.name) or e.name, role="main" if i < 2 else "accessory",
-                                       sets=min(e.sets, 8), rep_low=lo, rep_high=hi,
+                                       sets=min(max(e.sets, 1), 8), rep_low=lo, rep_high=hi,
                                        rir=min(max(e.rir if e.rir is not None else 2, 0), 5)))
-        sessions.append(Session(name=s.name, day=s.day, exercises=exs))
+        sessions.append(Session(name=s.name, day=day, exercises=exs))
     week = WeekPlan(week=1, focus="the same week, repeated for 4 weeks", sessions=sessions)
     return TrainingBlock(version=1, split_id="chatbot", rationale=plan.message, sessions=sessions, weeks=[week],
                          citations=[Citation(decision="general", source_id=s[:80], claim="") for s in plan.sources],

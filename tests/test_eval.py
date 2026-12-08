@@ -116,3 +116,73 @@ def test_scenarios_pass_offline(tmp_path):
     assert res[("S1", "fixed")][0] == "fail" and res[("S9", "fixed")][0] == "not supported"
     report.write(tmp_path, "fake", "now")
     assert (tmp_path / "figures" / "scenarios.png").exists()
+
+
+# ---------------------------------------------------------------- found by the first real-model pilot (D55)
+def test_goal_check_replans_when_the_planner_stops_early(offline_llm):
+    """Groq's planner listed only gather + screen; every task finished and the run ended with no plan."""
+    from fitpilot.core.llm import ScriptedLLM, set_llm
+    from fitpilot.core.state import PlanPatch, TaskProposal
+    from fitpilot.progress.simulate import run_simulation
+    from fitpilot.progress.store import LogStore
+    from fitpilot.sim.fake_llm import default_responder
+    from fitpilot.tools.calendar import MockCalendar
+
+    def forgetful(agent, kind, messages, schema):
+        if schema is PlanPatch and "Trigger: new goal" in messages[-1].content:
+            return PlanPatch(goal_summary="build muscle", rationale="profile first",
+                             add=[TaskProposal(type="gather_requirements", reason="profile"),
+                                  TaskProposal(type="screen_readiness", reason="screen")])
+        if schema is PlanPatch and "goal check" in messages[-1].content:
+            return PlanPatch(goal_summary="", rationale="still forgetting", add=[])
+        return default_responder(agent, kind, messages, schema)
+
+    set_llm(ScriptedLLM(forgetful))
+    sim = run_simulation("P02", None, weeks=0, store=LogStore(":memory:"), calendar=MockCalendar(":memory:"),
+                         save_trace=False)
+    texts = [e.text for e in sim.values["trace"]]
+    assert any(t.startswith("goal check: all tasks are done but the goal is not met") for t in texts)
+    assert any(t.startswith("inserted design_program") for t in texts)
+    assert sim.values["status"] == "approved" and sim.values["approved_version"]
+
+
+def test_groq_json_rejection_is_retried_once():
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from fitpilot.core.llm import LLMClient, LLMError
+    from fitpilot.core.state import PlanPatch
+
+    class Runnable:
+        def __init__(self, fails):
+            self.fails = fails
+
+        def invoke(self, msgs):
+            if self.fails:
+                self.fails -= 1
+                raise RuntimeError("Error code: 400 - {'error': {'code': 'json_validate_failed'}}")
+            return {"parsed": PlanPatch(goal_summary="", rationale="ok", add=[]), "raw": AIMessage("{}")}
+
+    class Model:
+        def __init__(self, fails):
+            self.r = Runnable(fails)
+
+        def with_structured_output(self, schema, **kw):
+            return self.r
+
+    client = LLMClient(Model(1), "test", max_calls=10)
+    assert client.structured("planner", [HumanMessage("hi")], PlanPatch).rationale == "ok"
+    assert client.usage.calls == 2
+    try:
+        LLMClient(Model(2), "test", max_calls=10).structured("planner", [HumanMessage("hi")], PlanPatch)
+        raise AssertionError("two rejections must fail")
+    except LLMError:
+        pass
+
+
+def test_chatbot_days_in_words_are_normalised():
+    plan = B1Plan(message="hi", sessions=[
+        B1Session(name="A", day="Monday", exercises=[B1Exercise(name="Goblet squat", sets=0, reps="10")]),
+        B1Session(name="B", day="Thurs.", exercises=[B1Exercise(name="Push-up", sets=12, reps="8-12")])])
+    block = to_block(plan)
+    assert [s.day for s in block.sessions] == ["mon", "thu"]
+    assert [e.sets for s in block.sessions for e in s.exercises] == [1, 8]

@@ -164,7 +164,17 @@ class LLMClient:
                 msgs = messages + [HumanMessage(
                     f"Your previous answer could not be parsed ({last_error}). "
                     "Answer again, strictly following the required schema.")]
-            out = self._invoke(runnable, msgs)
+            try:
+                out = self._invoke(runnable, msgs)
+            except LLMError as exc:
+                # Groq checks the JSON against the schema server-side and answers 400 json_validate_failed:
+                # that is an unparseable answer, so it gets the same one retry with a nudge (D55)
+                if "json_validate_failed" not in str(exc) or attempt == 1:
+                    raise
+                self.usage.calls += 1                      # the failed call still counts against the budget
+                self.usage.by_agent[agent] = self.usage.by_agent.get(agent, 0) + 1
+                last_error = "the provider rejected the JSON because it did not match the schema"
+                continue
             self._record(agent, out.get("raw"), msgs)
             parsed = out.get("parsed")
             if isinstance(parsed, schema):
