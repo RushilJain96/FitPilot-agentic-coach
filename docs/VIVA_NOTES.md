@@ -170,3 +170,34 @@ click buttons, then assert on what was rendered and on the side effects (calenda
 
 **Limitation to admit:** a single-user local demo. The simulated clock and fault switch are
 process-wide (D47).
+
+## M6: evaluation
+
+**"How do you know it beats a chatbot or a fixed workflow?"** (certain question) `python -m eval.run --all`
+scores all three modes with one scorer (D50) against each persona's true profile. Explain what each
+baseline lacks:
+- **B1** has no tools, so its plans cannot cite retrieved sources (0% coverage), and nothing checks it.
+- **B2** has tools but no Safety Reviewer. Offline, B2 passes P09's 40% deficit (R9) and plans for P10 despite a heart condition (R1), while FitPilot caps P09 and refers P10.
+Use the real-model numbers for the comparison; the offline numbers only prove the harness and the code paths.
+
+**"Why is your evaluation fair?"** Same brief for both baselines, the same scorer for every mode,
+B2 built from FitPilot's own agents, and a B1 prompt that asks it to respect constraints and refer.
+
+**Scenario vocabulary:**
+- S1 incomplete information: asks first.
+- S2 conflicting requirements: asks about the conflict.
+- S3 missed sessions: moved or dropped, calendar gate.
+- S4 plateau: rep scheme changed, with a source.
+- S5 poor recovery: deload brought forward.
+- S6 travel: hotel-only week, then the normal plan resumes.
+- S7 pain: removed at once, then a referral.
+- S8 tool failures: no crash, `.ics` fallback, "sources unavailable", no invented citations.
+- S9 conflicting information: the logs win and the user is told.
+Each has a coded pass condition in `eval/scenarios.py`.
+
+**"What did the evaluation find?"** (good story) The code fallback designer gave a full-gym strength
+user band presses, so no plateau could happen (D53). Fixed: loaded main lifts and an R6-aware swap.
+An evaluation that finds a real bug is evidence that it measures something.
+
+**Limits to admit:** synthetic users, rule-based quality (no long-term outcomes or expert raters),
+name matching for B1, auto-answered approvals, free-tier limits on real runs.

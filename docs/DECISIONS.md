@@ -321,3 +321,45 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Blueprint:** manual UI checks.
 - **We did:** `tests/test_ui.py` runs the real script with `streamlit.testing.v1.AppTest`. A persona reaches an approved plan and a written calendar; rejecting the calendar gate writes nothing; a simulated week logs training and keeps the plan approved; free text reaches Intake. Checkpoints go to a temp folder; the calendar and logs are in memory (conftest), so tests never touch `data/`.
 - **Why:** catching a broken button in CI is cheaper than catching it during the viva demo.
+
+### D50 — One scorer for every mode, against the persona's true profile
+- **Blueprint:** compare FitPilot with B1 (single-prompt chatbot) and B2 (fixed workflow) on 10 personas; scenarios S1–S8 (+ S9 in v2).
+- **We did:** `eval/scoring.py` scores every final plan with the same code: the rule engine against the persona file's *true* profile (so a misunderstood profile shows up as broken constraints), five constraint checks, correct refusal (P10) or capping (P09), and citation coverage (a decision counts only if its source was actually retrieved).
+- **Fairness choices:**
+  - B1 and B2 get the same full brief (everything the persona would say, `eval/common.full_brief`); FitPilot gets the same facts only when its Intake asks.
+  - B1's prompt asks it to respect constraints and to refer when needed, so it is a fair baseline rather than a straw man.
+  - B2 reuses FitPilot's own Intake extraction, Designer and Nutrition Coach with their tools, and sees the user's words. The only differences are what is being measured: no Planner, no Safety Reviewer, no follow-ups, no approval, no events.
+  - B1 writes free text, so its exercises and foods are matched by name; an unmatched exercise counts as R13 (unknown), an unmatched food is checked by keywords against the diet.
+- **Why:** a comparison is only as good as its scorer; one scorer for all modes removes the chance of grading FitPilot more kindly.
+
+### D51 — Scenario details that differ from the blueprint table
+- **S1:** diet questions are asked only when the user mentions food, so "I want to get fit" is checked for days, minutes, equipment and experience (FitPilot does not ask about diet for a training-only request, by design).
+- **S5:** the sleep drop is in week 2, not week 3. Week 4 is already a deload, so a week-3 drop leaves nothing to change and the scenario would test nothing.
+- **S4, S5, S6** use P04 (full gym, strength), where a barbell squat exists to plateau and a hotel week is a real change.
+- **B2** runs only the onboarding scenarios (S1, S2, S8). It has no events, so S3–S7 and S9 are reported as "not supported" rather than run and failed.
+- **Why:** each scenario should isolate one behaviour; the event scripts `eval/event_scripts/S3–S9.yaml` do one thing each.
+
+### D52 — Conflicting information: the logs win, and the user is told (S9)
+- **Blueprint v2:** "the user's statement contradicts their logs → the priority rule picks safely and notes it".
+- **We did:**
+  - A weekly check-in can carry the user's note.
+  - `analytics.self_report_conflicts` (code) compares it with the computed signals: "sleeping great" against low recovery, "never missed" against low adherence, "more sets" while either is low.
+  - Each conflict is a `decision` line in the trace and is put in the Analyst's prompt.
+  - Code appends one sentence to the check-in reply: what the user said, what the logs show, and that the logs decide.
+  - The policy table has no "add volume" adaptation, so the request cannot become a change.
+- **Why:** the playbook's priority order (safety > hard constraints > recovery > preferences > goal) is only useful if it is applied in code and explained to the user.
+
+### D53 — The code designer now builds gym plans like a coach would (found by the evaluation)
+- **Found:** S4 could not produce a plateau for P04 (full gym, strength goal). The code fallback designer had picked band presses and a bodyweight squat, because it took the first search hit and search lists beginner-friendly, low-risk exercises first.
+- **We did:**
+  - The fallback ranks main lifts: loaded equipment first when the user has it (progressive overload needs load), a barbell for strength goals, beginner lifts for beginners, then joint risk. Accessories keep the search order.
+  - A new `spare_back_to_back` step applies rule R6 inside the fallback: on consecutive days, a main lift that would train the same muscle hard again is swapped for one that spares it, or demoted to an accessory. Loaded hinges list the back as a primary muscle, the same as the rows the day before.
+- **Why:** the fallback is what users get when the LLM is down, and what every offline run uses; it should be a sensible plan, not only a safe one.
+
+### D54 — Results per model, mergeable, with cost and nondeterminism
+- `python -m eval.run` writes to `eval/results/<llm>/` (`fake` offline), so offline numbers never overwrite real-model ones.
+- Rows are merged by key, so a free-tier run can be split over days (`--personas P01,P02`), and a rerun replaces only its own rows.
+- Every run gets a fresh LLM router: the call budget and the usage counters are per run. LLM calls, tokens, cache hits, seconds and tool calls are recorded per row.
+- `--repeat N` reruns each persona and mode; the summary lists any metric that changed between runs (nondeterminism).
+- Outputs: `onboarding.csv`, `scenarios.csv`, `rag.json`, `summary.md`, figures (bars with value labels, CVD-checked colours) and one trace file per run.
+- **Offline results are a harness check, not a comparison:** the scripted LLM has no judgement (the summary says so at the top).
