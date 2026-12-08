@@ -51,6 +51,18 @@ class Runner:
         """New free-text message from the user (a goal, feedback, or a change)."""
         return self._run({"user_input": text, "user_id": self.user_id})
 
+    def send_event(self, event: dict) -> dict | None:
+        """A progress event: weekly_checkin, missed_session, travel or pain_report (see progress/simulator.py)."""
+        return self._run({"event": event, "user_id": self.user_id})
+
+    def drive_event(self, event: dict, answer_fn: Callable[[dict], object], max_turns: int = 20) -> dict | None:
+        pending = self.send_event(event)
+        turns = 0
+        while pending is not None and turns < max_turns:
+            pending = self.resume(answer_fn(pending))
+            turns += 1
+        return pending
+
     def resume(self, answer) -> dict | None:
         """Answer the pending question or approval."""
         return self._run(Command(resume=answer))

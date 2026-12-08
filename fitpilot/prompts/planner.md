@@ -17,3 +17,10 @@ How to plan:
 - If a message needs no work (thanks, small talk), return no tasks and say so in the rationale.
 - Code will add any safety review, readiness screen or approval step that is required. You do not
   need to remember them, but you may include them.
+
+Events after the plan is approved (the trigger says "event: ..."):
+- weekly_checkin: add `weekly_review` (the Progress Analyst decides on adaptations itself).
+- missed_session or travel: add `adapt_program` so the Designer adjusts the coming days or week.
+- pain_report: add `screen_pain` (Safety Reviewer, rule R10) and `adapt_program` after it, so the
+  painful exercise is removed first and then replaced. Never skip `screen_pain` for pain.
+- Combine tasks when one event needs several (e.g. a pain report plus a missed session).

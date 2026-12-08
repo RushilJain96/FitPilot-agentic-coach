@@ -14,7 +14,7 @@ import math
 from fitpilot.agents.base import mark_read, new_msg, run_tool_loop, system_prompt, trace_message, unread
 from fitpilot.core.config import demo_flaw, playbook, settings
 from fitpilot.core.llm import LLMError, get_llm
-from fitpilot.core.state import (PROGRAM_DECISIONS, WEEKDAYS, FitState, PlannedExercise, ProgramDraft, Session,
+from fitpilot.core.state import (ChatMsg, PROGRAM_DECISIONS, WEEKDAYS, FitState, PlannedExercise, ProgramDraft, Session,
                                  TrainingBlock, UserProfile, WeekPlan)
 from fitpilot.core.trace import Tracer, short
 from fitpilot.planning import tasks as tg
@@ -202,6 +202,11 @@ def designer_node(state: FitState) -> dict:
     T = Tracer("program_designer")
     tasks = list(state["tasks"])
     task = tg.get(tasks, state.get("current_task"))
+    if task.type == "adapt_program":
+        return adapt_program(state, T, tasks, task)
+    if task.type == "revise_program" and _is_adapted(state) and \
+            not unread(state, "program_designer", {"user_feedback"}):
+        return repair_program(state, T, tasks, task)
     p: UserProfile = state["profile"]
     history = list(state.get("program_history") or [])
     feedback = unread(state, "program_designer", {"revise_request", "user_feedback"})
@@ -238,6 +243,16 @@ def designer_node(state: FitState) -> dict:
                           weeks=expand_weeks(sessions, p.session_minutes), changes_made=draft.changes_made,
                           citations=draft.citations, retrieved_ids=kb.retrieved_ids(kb_log),
                           retrieval_error=kb.retrieval_error(kb_log), degraded=degraded)
+    if current is not None and current.current_week > 1:
+        # mid-block rebuild (the user asked for a different plan): weeks already lived stay as they were
+        past = [w.model_copy(deep=True) for w in current.weeks if w.week < current.current_week]
+        block.weeks = past + [w for w in block.weeks if w.week >= current.current_week]
+        block.current_week, block.days_done = current.current_week, current.days_done
+        block.reason = "rebuilt at the user's request"
+        approved_v = state.get("approved_version")
+        if approved_v:
+            from fitpilot.progress import adapt
+            block.diff = adapt.diff_blocks(history[approved_v - 1], block)
     if block.retrieval_error:
         T("error", f"no sources for v{version}: {block.retrieval_error}; the plan follows the coded playbook only")
     T("info", f"retrieved {len(block.retrieved_ids)} source(s); cited "
@@ -259,3 +274,107 @@ def designer_node(state: FitState) -> dict:
         inbox = inbox + [msg]
     return {"program": block, "program_history": history + [block], "inbox": inbox,
             "tasks": tg.set_status(tasks, task.id, "done", f"program v{version}"), "trace": T.events}
+
+
+# ---------------------------------------------------------------- mid-block adaptation (M3)
+def adapt_program(state: FitState, T: Tracer, tasks, task) -> dict:
+    """Apply adaptation proposals and events to the coming weeks with code (DECISIONS D38)."""
+    from fitpilot.core import clock
+    from fitpilot.core.state import WEEKDAYS
+    from fitpilot.progress import adapt
+
+    p: UserProfile = state["profile"]
+    msgs = unread(state, "program_designer", {"adaptation_proposal", "event"})
+    inbox = mark_read(list(state.get("inbox") or []), {m.id for m in msgs})
+    base: TrainingBlock = state["program"]
+    history = list(state.get("program_history") or [])
+    today = clock.today()
+    week_now = clock.week_of(state.get("plan_start"), today)
+    new = adapt.new_version(base, len(history) + 1, "", week_now, WEEKDAYS.index(clock.weekday_code(today)))
+    notes, reasons, citations, retrieved = [], [], list(base.citations), set(base.retrieved_ids)
+    for m in msgs:
+        pl = m.payload or {}
+        T("info", f"reading {m.kind} from {m.sender}: {short(m.text, 120)}")
+        if m.kind == "event" and pl.get("type") == "missed_session":
+            notes.append(adapt.move_session(new, pl["week"], pl["session"], pl["day"], pl.get("offer_days", []), p))
+            reasons.append("missed session")
+        elif m.kind == "event" and pl.get("type") == "travel":
+            notes.append(adapt.travel_week(new, pl["week"], pl["equipment"], p))
+            reasons.append(f"travel in week {pl['week']}")
+        elif m.kind == "adaptation_proposal" and pl.get("op") == "fill_slots":
+            notes.append(adapt.fill_slots(new, pl["slots"], p))
+            reasons.append("replace exercises removed after a pain report (R10)")
+        elif m.kind == "adaptation_proposal":
+            frm = pl.get("apply_from_week", week_now + 1)
+            retrieved |= set(pl.get("retrieved_ids", []))
+            for a in pl.get("adaptations", []):
+                kind, target = a["type"], a.get("target")
+                if kind == "change_rep_scheme":
+                    notes.append(adapt.change_rep_scheme(new, frm, target, p))
+                elif kind == "swap_variation":
+                    notes.append(adapt.swap_variation(new, frm, target, p))
+                elif kind == "reduce_volume":
+                    notes.append(adapt.reduce_volume(new, frm))
+                elif kind == "deload_forward":
+                    notes.append(adapt.deload_forward(new, frm))
+                elif kind == "shorten_sessions":
+                    notes.append(adapt.shorten_sessions(new, frm))
+                elif kind == "drop_session":
+                    notes.append(adapt.drop_session(new, frm))
+                if a.get("citation"):
+                    citations.append(a["citation"])
+                reasons.append(f"{a['signal']} -> {kind}")
+    cap = settings()["training"]["weekly_sets_cap"][p.experience or "beginner"]
+    vol = adapt.cap_volume(new, cap)
+    if vol.startswith("trimmed"):
+        notes.append(vol)
+    for n in notes:
+        T("tool", f"adapt (code): {n}")
+    new.diff = adapt.diff_blocks(base, new)
+    new.changes_made, new.reason = notes, "; ".join(dict.fromkeys(reasons)) or "adaptation"
+    from fitpilot.core.state import Citation
+    new.citations = [c if isinstance(c, Citation) else Citation(**c) for c in citations]
+    new.retrieved_ids = sorted(retrieved)
+    if not new.diff:
+        T("decision", "no change to the coming weeks; keeping the current version")
+        why = "; ".join(n for n in notes if "no change" in n or "not a coming week" in n) or "nothing to change"
+        return {"inbox": inbox, "trace": T.events,
+                "chat": [ChatMsg(role="assistant", agent="program_designer",
+                                 text=f"Your program stays as it is ({why}).")],
+                "tasks": tg.set_status(tasks, task.id, "done", "no change needed")}
+    T("decision", f"program v{new.version} ({new.reason}): {len(new.diff)} change(s)", {"diff": new.diff})
+    return {"program": new, "program_history": history + [new], "inbox": inbox, "trace": T.events,
+            "tasks": tg.set_status(tasks, task.id, "done", f"program v{new.version}")}
+
+
+def _is_adapted(state: FitState) -> bool:
+    program = state.get("program")
+    return program is not None and bool(program.reason) and state.get("approved_version") is not None
+
+
+def repair_program(state: FitState, T: Tracer, tasks, task) -> dict:
+    """The reviewer rejected an adapted version: fix it with code instead of rebuilding the whole block."""
+    from fitpilot.progress import adapt
+    from fitpilot.safety import rules
+
+    p: UserProfile = state["profile"]
+    feedback = unread(state, "program_designer", {"revise_request"})
+    inbox = mark_read(list(state.get("inbox") or []), {m.id for m in feedback})
+    for m in feedback:
+        T("info", f"reading {m.kind} from {m.sender}: {short(m.text, 120)}")
+    base: TrainingBlock = state["program"]
+    history = list(state.get("program_history") or [])
+    approved = history[state["approved_version"] - 1]
+    new = adapt.new_version(base, len(history) + 1, base.reason, base.current_week, base.days_done)
+    notes = [adapt.cap_volume(new, settings()["training"]["weekly_sets_cap"][p.experience or "beginner"])]
+    for _ in range(3):
+        if not rules.r5_time_fit(new, p):
+            break
+        notes.append(adapt.shorten_sessions(new, new.current_week))
+    for n in notes:
+        T("tool", f"repair (code): {n}")
+    new.changes_made = list(base.changes_made) + notes
+    new.diff = adapt.diff_blocks(approved, new)
+    T("decision", f"program v{new.version}: v{base.version} repaired in code ({new.reason})", {"diff": new.diff})
+    return {"program": new, "program_history": history + [new], "inbox": inbox, "trace": T.events,
+            "tasks": tg.set_status(tasks, task.id, "done", f"program v{new.version} (repaired)")}

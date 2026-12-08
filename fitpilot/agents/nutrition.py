@@ -118,10 +118,39 @@ def _need_profile(state: FitState, tasks, task, missing: list[str], T: Tracer, i
     return {"tasks": tasks, "inbox": inbox, "trace": T.events}
 
 
+def adapt_nutrition(state: FitState, T: Tracer, tasks, task) -> dict:
+    """Apply a calorie adjustment from the Progress Analyst (code; R8/R9 still review it)."""
+    from fitpilot.core.state import Citation
+    from fitpilot.progress import adapt
+
+    p: UserProfile = state["profile"]
+    msgs = unread(state, "nutrition", {"adaptation_proposal"})
+    inbox = mark_read(list(state.get("inbox") or []), {m.id for m in msgs})
+    plan: NutritionPlan = state["nutrition"]
+    history = list(state.get("nutrition_history") or [])
+    new = None
+    for m in msgs:
+        for a in (m.payload or {}).get("adaptations", []):
+            if a["type"] == "calorie_adjust" and a.get("kcal_change"):
+                new = adapt.adjust_calories(new or plan, p, int(a["kcal_change"]), len(history) + 1)
+                if a.get("citation"):
+                    new.citations = list(new.citations) + [Citation(**a["citation"])]
+                new.retrieved_ids = sorted(set(new.retrieved_ids) | set((m.payload or {}).get("retrieved_ids", [])))
+                new.reason = f"{a['signal']}: {a['evidence']}"
+    if new is None:
+        T("decision", "no calorie change requested")
+        return {"inbox": inbox, "trace": T.events, "tasks": tg.set_status(tasks, task.id, "done", "no change")}
+    T("decision", f"nutrition v{new.version}: {new.diff[0]}", {"diff": new.diff})
+    return {"nutrition": new, "nutrition_history": history + [new], "inbox": inbox, "trace": T.events,
+            "tasks": tg.set_status(tasks, task.id, "done", f"nutrition v{new.version}")}
+
+
 def nutrition_node(state: FitState) -> dict:
     T = Tracer("nutrition")
     tasks = list(state["tasks"])
     task = tg.get(tasks, state.get("current_task"))
+    if task.type == "adapt_nutrition":
+        return adapt_nutrition(state, T, tasks, task)
     p: UserProfile = state["profile"]
     msgs = unread(state, "nutrition", {"training_load", "revise_request", "user_feedback"})
     inbox = mark_read(list(state.get("inbox") or []), {m.id for m in msgs})

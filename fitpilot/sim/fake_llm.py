@@ -109,6 +109,10 @@ def extract(text: str) -> ProfileExtraction:
 
 
 def _plan(text: str) -> PlanPatch:
+    if m := re.search(r"Trigger: event: (\w+)", text):
+        from fitpilot.agents.planner import default_event_patch
+
+        return default_event_patch({"type": m.group(1)})
     user_text = _section(text, "User text:").split("\n\nKnown profile")[0].lower()
     if "Trigger: new goal" in text:
         add = [TaskProposal(type="gather_requirements", reason="profile needed"),
@@ -166,6 +170,45 @@ def _nutrition_tools(messages) -> AIMessage:
                                              _call("food_lookup", {"roles": []}), _retrieve_call(decisions)])
 
 
+def _analyst_tools(messages) -> AIMessage:
+    if any(isinstance(m, ToolMessage) for m in messages):
+        return AIMessage(content="I have what I need.")
+    week = int(re.search(r"Week (\d+) of the 4-week block", _human_text(messages)).group(1))
+    return AIMessage(content="", tool_calls=[
+        _call("progress_analytics", {"week": week}),
+        _retrieve_call(["rep_range", "progression", "deload", "recovery", "energy_target"])])
+
+
+def _weekly_review(text: str):
+    from fitpilot.core.state import Adaptation, WeeklyReview
+    from fitpilot.progress.policy import DECISION
+
+    analysis = {}
+    for line in text.splitlines():
+        if line.startswith("progress_analytics(") and " -> " in line:
+            analysis = json.loads(line.split(" -> ", 1)[1])
+    signals = analysis.get("signals", [])
+    choice = {"plateau": "change_rep_scheme", "low_recovery": "deload_forward", "low_adherence": "shorten_sessions",
+              "weight_off_target": "calorie_adjust"}
+    adaptations = []
+    for sig in signals:
+        if sig["type"] not in choice:
+            continue
+        kind = choice[sig["type"]]
+        kcal = None
+        if kind == "calorie_adjust":
+            changes, target = analysis.get("weight_change_per_week") or [0], analysis.get("weight_target_per_week") or 0
+            kcal = -100 if changes[-1] > target else 100
+        cites = _citations_from(text, [DECISION[kind]])
+        adaptations.append(Adaptation(type=kind, signal=sig["type"], target=sig.get("target"), kcal_change=kcal,
+                                      evidence=sig["detail"], citation=cites[0] if cites else None))
+    good = [s["detail"] for s in signals if s["type"] == "on_track"]
+    summary = ("Good week: " + good[0] + "." if good else
+               "Thanks for logging. " + " ".join(s["detail"] + "." for s in signals) +
+               " I'm proposing a change to the coming weeks; you'll see it before it takes effect.")
+    return WeeklyReview(summary=summary, adaptations=adaptations)
+
+
 def _citations_from(text: str, decisions: list[str]) -> list[Citation]:
     """Cite the top retrieved source per decision, read back from the tool-results log in the prompt."""
     cites = []
@@ -196,6 +239,8 @@ def default_responder(agent: str, kind: str, messages, schema_or_tools):
             return _designer_tools(messages, schema_or_tools)
         if agent == "nutrition":
             return _nutrition_tools(messages)
+        if agent == "progress_analyst":
+            return _analyst_tools(messages)
         return AIMessage(content="done")
     schema = schema_or_tools
     if schema is PlanPatch:
@@ -210,6 +255,8 @@ def default_responder(agent: str, kind: str, messages, schema_or_tools):
             draft.changes_made = ["Rebuilt from the playbook to fit the time limit and the feedback"]
         draft.citations = _citations_from(text, PROGRAM_DECISIONS)
         return draft
+    if schema.__name__ == "WeeklyReview":
+        return _weekly_review(text)
     if schema is NutritionDraft:
         from fitpilot.agents.nutrition import fallback_draft as nutrition_fallback
 

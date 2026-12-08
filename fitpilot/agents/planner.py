@@ -8,6 +8,7 @@ Every agent returns control here. Each visit the Planner:
 from __future__ import annotations
 
 from fitpilot.agents.base import mark_read, new_msg, structured_call, system_prompt, trace_message, unread
+from fitpilot.core import clock
 from fitpilot.core.llm import LLMError, get_llm
 from fitpilot.core.state import (ChatMsg, FitState, IntakeState, Pending, PlanPatch, Task, TaskProposal,
                                  UserProfile)
@@ -18,9 +19,14 @@ END = "end"
 
 
 def _task_graph_text(tasks: list[Task]) -> str:
+    """Open tasks in full, finished ones only counted (keeps the prompt small over weeks of coaching)."""
     if not tasks:
         return "(empty: new user)"
-    return "\n".join(f"- {t.id} [{t.status}] owner={t.owner} deps={t.depends_on} reason={t.reason}" for t in tasks)
+    open_ = [t for t in tasks if t.status in tg.OPEN]
+    finished = len(tasks) - len(open_)
+    lines = [f"- {t.id} [{t.status}] owner={t.owner} deps={t.depends_on} reason={t.reason}" for t in open_]
+    recent = [t.id for t in tasks if t.status == "done"][-4:]
+    return "\n".join(lines + [f"({finished} finished tasks, most recent: {recent})"])
 
 
 def _profile_text(state: FitState) -> str:
@@ -29,7 +35,37 @@ def _profile_text(state: FitState) -> str:
     return short(known, 600) if known else "(nothing known yet)"
 
 
-def _llm_patch(state: FitState, tracer: Tracer, trigger: str, text: str, tasks: list[Task]) -> PlanPatch:
+def describe_event(ev: dict) -> str:
+    t = ev["type"]
+    if t == "weekly_checkin":
+        return f"End of week {ev['week']}: weekly check-in (the week's training and wellness logs are stored)."
+    if t == "missed_session":
+        offer = f"; the user offers {', '.join(ev['offer_days'])}" if ev.get("offer_days") else ""
+        return f"User missed '{ev['session']}' ({ev['day']}, week {ev['week']}){offer}. They said: \"{ev.get('text', '')}\""
+    if t == "travel":
+        return (f"User travels in week {ev['week']} with only {', '.join(ev['equipment'])}. "
+                f"They said: \"{ev.get('text', '')}\"")
+    if t == "pain_report":
+        return (f"Pain report after training (area: {ev.get('area') or 'unknown'}; exercises: "
+                f"{', '.join(ev.get('exercise_ids') or []) or 'unknown'}). They said: \"{ev.get('text', '')}\"")
+    return str(ev)
+
+
+def default_event_patch(ev: dict) -> PlanPatch:
+    """Code fallback when the Planner LLM is unavailable: the standard response to each event type."""
+    t = ev["type"]
+    if t == "weekly_checkin":
+        add = [TaskProposal(type="weekly_review", reason="weekly check-in")]
+    elif t == "pain_report":
+        add = [TaskProposal(type="screen_pain", reason="R10: pain must be screened first"),
+               TaskProposal(type="adapt_program", reason="replace the removed exercise", after=["screen_pain"])]
+    else:
+        add = [TaskProposal(type="adapt_program", reason=f"adjust the coming week for the {t.replace('_', ' ')}")]
+    return PlanPatch(goal_summary="", add=add, rationale=f"Standard response to a {t} event.")
+
+
+def _llm_patch(state: FitState, tracer: Tracer, trigger: str, text: str, tasks: list[Task],
+               fallback: PlanPatch | None = None) -> PlanPatch:
     program = state.get("program")
     user = (f"Trigger: {trigger}\nUser text: {text}\n\nKnown profile: {_profile_text(state)}\n"
             f"Current plan version: {program.version if program else 'none'}\n"
@@ -43,6 +79,8 @@ def _llm_patch(state: FitState, tracer: Tracer, trigger: str, text: str, tasks: 
         return patch
     except LLMError as exc:
         tracer("error", f"planner LLM failed ({short(str(exc), 120)}); using fallback plan", {"error": str(exc)[:800]})
+        if fallback is not None:
+            return fallback
         if not tasks:
             return tg.default_onboarding_patch(text)
         return PlanPatch(goal_summary="", add=[], rationale="fallback: no change")
@@ -93,6 +131,33 @@ def planner_node(state: FitState) -> dict:
                 patch.add.insert(0, TaskProposal(type="gather_requirements", reason="every new user needs a profile"))
                 T("validator", "inserted gather_requirements: every new user starts with intake")
         tasks, inbox = _apply(tasks, patch, inbox, T, text, "user" if tasks else "goal", chat)
+
+    # ---- 1b. a progress event (weekly check-in, missed session, travel, pain report)
+    event = state.get("event")
+    if event:
+        today = clock.today()
+        week = clock.week_of(state.get("plan_start"), today)
+        out.update(event=None, today=today.isoformat(), current_week=week, review_count=0)
+        desc = describe_event(event)
+        T("info", f"event on {today.isoformat()} (week {week}, {clock.weekday_code(today)}): {desc}")
+        if event["type"] != "weekly_checkin":
+            chat.append(ChatMsg(role="user", text=event.get("text", desc)))
+        patch = _llm_patch(state, T, f"event: {event['type']}", desc, tasks, fallback=default_event_patch(event))
+        try:
+            res = tg.apply_patch(tasks, patch, triggered_by=f"event:{event['type']}")
+        except ValueError as exc:
+            T("error", f"patch rejected: {exc}")
+            res = None
+        if res is not None:
+            for note in res.notes:
+                T("validator", note)
+            T("plan", f"added {[t.id for t in res.added]}: {short(patch.rationale, 160)}",
+              {"added": [t.model_dump() for t in res.added], "rationale": patch.rationale})
+            tasks = res.tasks
+            for owner in sorted({t.owner for t in res.added} - {"human", "planner", "intake"}):
+                msg = new_msg("planner", owner, "event", desc, {**event, "week_now": week, "today": today.isoformat()})
+                trace_message(T, msg)
+                inbox = inbox + [msg]
 
     # ---- 2. messages addressed to the planner (approval feedback, escalations, answers)
     for msg in unread({"inbox": inbox}, "planner"):

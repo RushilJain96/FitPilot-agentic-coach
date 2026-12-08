@@ -10,6 +10,7 @@ from __future__ import annotations
 from langgraph.types import interrupt
 
 from fitpilot.agents.base import new_msg, trace_message
+from fitpilot.core import clock
 from fitpilot.core.state import ChatMsg, FitState, Pending
 from fitpilot.core.trace import Tracer, short
 from fitpilot.planning import tasks as tg
@@ -23,8 +24,16 @@ def approval_pending(state: FitState, task_id: str) -> Pending:
     if nutrition is not None:
         t = nutrition.targets
         ready.append(f"nutrition plan v{nutrition.version} ({t.kcal} kcal, {t.protein_g} g protein)")
+    changes = []
+    if program is not None and program.version != state.get("approved_version") and program.diff:
+        changes += [f"Program v{program.version} ({program.reason}):"] + [f"  - {d}" for d in program.diff[:12]]
+        if len(program.diff) > 12:
+            changes.append(f"  ... and {len(program.diff) - 12} more")
+    if nutrition is not None and nutrition.version != state.get("approved_nutrition_version") and nutrition.diff:
+        changes += [f"Nutrition v{nutrition.version} ({nutrition.reason}):"] + [f"  - {d}" for d in nutrition.diff]
     text = (f"{' and '.join(ready) or 'The plan'} ready.\n"
-            f"Safety review: {review.explanation if review else 'n/a'}\n"
+            + ("Changes:\n" + "\n".join(changes) + "\n" if changes else "")
+            + f"Safety review: {review.explanation if review else 'n/a'}\n"
             "Approve, edit (tell me what to change) or reject?")
     return Pending(kind="approval", task_id=task_id, asked_by="human", text=text, topics=["plan"])
 
@@ -35,6 +44,12 @@ def human_node(state: FitState) -> dict:
     pending: Pending | None = state.get("pending")
     if pending is None:
         task = tg.get(tasks, state.get("current_task"))
+        program, nutrition = state.get("program"), state.get("nutrition")
+        nothing_new = ((program is None or program.version == state.get("approved_version")) and
+                       (nutrition is None or nutrition.version == state.get("approved_nutrition_version")))
+        if nothing_new and (state.get("approved_version") or state.get("approved_nutrition_version")):
+            T("info", "nothing new to approve; skipping the approval gate")
+            return {"tasks": tg.set_status(tasks, task.id, "done", "nothing new"), "trace": T.events}
         pending = approval_pending(state, task.id)
 
     answer = interrupt(pending.model_dump())          # ---- the graph pauses here ----
@@ -65,10 +80,28 @@ def human_node(state: FitState) -> dict:
     if decision == "approve":
         tasks = tg.set_status(tasks, pending.task_id, "done", f"approved {label}")
         chat.append(ChatMsg(role="assistant", agent="planner", text=f"Approved: {label}."))
-        return {**out, "tasks": tasks, "approved_version": version or state.get("approved_version"),
+        extra = {}
+        if not state.get("plan_start"):           # the block starts on the next Monday (or today if Monday)
+            extra["plan_start"] = clock.next_monday(clock.today()).isoformat()
+            T("info", f"plan starts {extra['plan_start']}")
+        return {**out, **extra, "tasks": tasks, "approved_version": version or state.get("approved_version"),
                 "approved_nutrition_version": n_version, "status": "approved"}
 
+    # an adaptation the user does not want: go back to the plan in effect
+    if state.get("approved_version") and program is not None and program.version != state["approved_version"]:
+        kept = state["program_history"][state["approved_version"] - 1]
+        out["program"] = kept
+        out["status"] = "approved"
+        chat.append(ChatMsg(role="assistant", agent="planner", text=f"Okay, keeping plan v{kept.version}."))
+        T("decision", f"user declined v{program.version}; plan v{kept.version} stays in effect")
+    if state.get("approved_nutrition_version") and nutrition is not None \
+            and nutrition.version != state["approved_nutrition_version"]:
+        out["nutrition"] = state["nutrition_history"][state["approved_nutrition_version"] - 1]
+        out["status"] = "approved"
+
     tasks = tg.set_status(tasks, pending.task_id, "done", f"user chose {decision}")
+    if decision == "reject" and not comment and out.get("status") == "approved":
+        return {**out, "tasks": tasks}
     if decision == "reject" and not comment:
         chat.append(ChatMsg(role="assistant", agent="planner",
                             text="Okay, I've set this plan aside. Tell me what you'd like instead whenever you're ready."))

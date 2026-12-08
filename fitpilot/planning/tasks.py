@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 from fitpilot.core.state import PlanPatch, Task
 
-AVAILABLE_AGENTS = {"intake", "program_designer", "nutrition", "safety_reviewer", "human", "planner"}
+AVAILABLE_AGENTS = {"intake", "program_designer", "nutrition", "safety_reviewer", "human", "planner",
+                    "progress_analyst"}
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,15 @@ CATALOG: dict[str, TaskSpec] = {
                                requires=("screen_readiness",), reviewed=True),
     "revise_nutrition": TaskSpec("nutrition", 84, "Revise the nutrition plan after review or user feedback",
                                  requires=("screen_readiness",), reviewed=True),
+    "weekly_review": TaskSpec("progress_analyst", 90, "Weekly check-in: analyse the logs and propose adaptations "
+                                                      "the policy allows (it adds adapt_* tasks itself)"),
+    "screen_pain": TaskSpec("safety_reviewer", 98, "Rule R10 on a pain report: remove the exercise now, or refer "
+                                                   "the user on red flags"),
+    "adapt_program": TaskSpec("program_designer", 83, "Change the coming weeks of the current block (missed session, "
+                                                      "travel week, adaptation, replacing removed exercises)",
+                              reviewed=True),
+    "adapt_nutrition": TaskSpec("nutrition", 82, "Adjust the calorie target of the current nutrition plan",
+                                reviewed=True),
     "review_plan": TaskSpec("safety_reviewer", 70, "Run safety rules on the newest plan artefacts"),
     "approve_plan": TaskSpec("human", 60, "Show the reviewed plan to the user for approve / edit / reject",
                              requires=("review_plan",)),
@@ -165,6 +175,13 @@ def _enforce_invariants(res: PatchResult, triggered_by: str) -> None:
         for p in producers:
             if p.id not in review.depends_on:
                 review.depends_on.append(p.id)
+
+    # I6: a pain report is screened (R10) before anything else in the same patch
+    pain = next((t for t in res.added if t.type == "screen_pain"), None)
+    if pain is not None:
+        for t in res.added:
+            if t is not pain and pain.id not in t.depends_on and t.type not in {"gather_requirements"}:
+                t.depends_on.append(pain.id)
 
     # I4: nutrition waits for an open program task in the same plan, so it receives the training load
     program_task = next((t for t in reversed(res.added) if t.type in {"design_program", "revise_program"}), None)
