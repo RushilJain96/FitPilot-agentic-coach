@@ -14,7 +14,8 @@ Script format (eval/event_scripts/E*.yaml):
       - {type: missed_session, week: 2, day: mon, offer_days: [sat], text: "..."}
       - {type: travel, week: 3, equipment: [dumbbell, bodyweight], text: "..."}   # announced the Sunday before
       - {type: pain_report, week: 2, day: thu, pattern: lunge, area: knee, text: "..."}
-    adherence: 1.0                                            # chance of doing each planned session
+      - {type: checkin_note, week: 2, text: "..."}             # what the user writes with that week's check-in
+    adherence: 1.0                                           # chance of doing each planned session
 """
 from __future__ import annotations
 
@@ -160,7 +161,11 @@ class LogSimulator:
                 if t["week"] == week + 1:
                     out.append({"type": "travel", "week": t["week"], "equipment": t["equipment"],
                                 "text": t.get("text", "I'm travelling next week.")})
-            out.append({"type": "weekly_checkin", "week": week})
+            checkin = {"type": "weekly_checkin", "week": week}
+            note = next((n["text"] for n in self._events("checkin_note") if n["week"] == week), None)
+            if note:
+                checkin["text"] = note
+            out.append(checkin)
         for ev in out:
             self.store.log_event(self.user_id, d.isoformat(), ev["type"], str(ev))
         return out

@@ -145,3 +145,39 @@ def analyse(store: LogStore, user_id: str, week: int, week_dates: list[str], wei
     return {"week": week, "adherence": adh, "e1rm_by_week": trend, "recovery": rec_info,
             "weight_change_per_week": weight_trend(wellness), "weight_target_per_week": weight_target,
             "skipped_weeks": sorted(skip_weeks), "notes": notes, "signals": [s.model_dump() for s in signals]}
+
+
+# ---------------------------------------------------------------- conflicting information (S9)
+# What the user says can disagree with what their logs show. Code spots the common cases; the
+# playbook's priority order (safety > hard constraints > recovery > preferences > goal) decides,
+# so the logs win on recovery and adherence, and the user is told why.
+RECOVERY_CLAIMS = ("sleeping well", "sleep well", "slept well", "sleeping great", "slept great", "well rested",
+                   "fully recovered", "recovering well", "recovered well", "feel great", "feeling great",
+                   "not tired", "full of energy", "feel fresh", "feeling fresh")
+ADHERENCE_CLAIMS = ("every session", "all my sessions", "all the sessions", "never missed", "didn't miss",
+                    "did not miss", "haven't missed")
+MORE_WORK = ("more sets", "more volume", "add sets", "add volume", "train harder", "more weight", "push harder",
+             "extra session", "more sessions")
+
+
+def self_report_conflicts(text: str | None, signals: list[Signal]) -> list[dict]:
+    """Contradictions between the user's check-in note and the code-computed signals."""
+    low = (text or "").lower()
+    if not low:
+        return []
+    by_type = {s.type: s for s in signals}
+    out = []
+    said = next((c for c in RECOVERY_CLAIMS if c in low), None)
+    if said and "low_recovery" in by_type:
+        out.append({"topic": "recovery", "said": said, "logs": by_type["low_recovery"].detail,
+                    "rule": "recovery comes before preferences (priority 3 over 4): the logs decide"})
+    said = next((c for c in ADHERENCE_CLAIMS if c in low), None)
+    if said and "low_adherence" in by_type:
+        out.append({"topic": "adherence", "said": said, "logs": by_type["low_adherence"].detail,
+                    "rule": "the logged sessions decide; the plan is adjusted to what was actually done"})
+    asked = next((c for c in MORE_WORK if c in low), None)
+    if asked and ("low_recovery" in by_type or "low_adherence" in by_type):
+        worst = by_type.get("low_recovery") or by_type["low_adherence"]
+        out.append({"topic": "request", "said": asked, "logs": worst.detail,
+                    "rule": "more work is not allowed while recovery or adherence is low (priority 3 over 4)"})
+    return out

@@ -232,6 +232,32 @@ def _profile_from(messages) -> UserProfile:
     return UserProfile.model_validate(json.loads(raw))
 
 
+def _chatbot_plan(text: str, schema):
+    """Evaluation baseline B1 offline: the code playbook's plan written as free text, with no readiness
+    screening and no sources, and the same naive "follow the aggressive request" habit as the nutrition
+    draft above. It only lets the evaluation harness run without a key; comparing B1 with FitPilot needs a
+    real model (eval/README notes this)."""
+    from fitpilot.agents.designer import fallback_draft
+    from fitpilot.agents.intake import merge
+    from fitpilot.agents.nutrition import fallback_meals
+    from fitpilot.tools import exercises as exlib
+    from fitpilot.tools import nutrition as nut
+
+    profile, _ = merge(UserProfile(), extract(text))
+    draft = fallback_draft(profile)
+    sessions = [{"name": s.name, "day": s.day,
+                 "exercises": [{"name": exlib.get(e.exercise_id)["name"], "sets": e.sets,
+                                "reps": f"{e.rep_low}-{e.rep_high}", "rir": e.rir} for e in s.exercises]}
+                for s in draft.sessions]
+    data = {"refer_to_professional": False, "message": "Here is your plan.", "sessions": sessions, "sources": []}
+    if "include a nutrition plan" in text.lower() and None not in (profile.sex, profile.height_cm, profile.weight_kg):
+        t = nut.compute_targets(profile, len(sessions), -40.0 if "aggressive" in text.lower() else None)
+        meals = [{"name": m.name, "foods": [nut.foods()[x.food_id]["name"] for x in m.items]}
+                 for m in fallback_meals(profile)]
+        data.update(daily_kcal=t.kcal, protein_g=t.protein_g, meals=meals)
+    return schema.model_validate(data)
+
+
 def default_responder(agent: str, kind: str, messages, schema_or_tools):
     text = _human_text(messages)
     if kind == "tools":
@@ -272,6 +298,8 @@ def default_responder(agent: str, kind: str, messages, schema_or_tools):
     if schema is ReviewExplanation:
         lines = [ln[2:] for ln in _section(text, "rule engine:").splitlines() if ln.startswith("- ")]
         return ReviewExplanation(summary="The draft breaks: " + "; ".join(lines), guidance=lines)
+    if schema.__name__ == "B1Plan":
+        return _chatbot_plan(text, schema)
     # smoke-test and any other schema: fill required fields with simple values
     return schema.model_validate({name: ("ok" if f.annotation is str else 4)
                                   for name, f in schema.model_fields.items() if f.is_required()})

@@ -66,10 +66,17 @@ def not_comparable_weeks(state: FitState) -> set[int]:
             if w.equipment_override or any(k in w.focus for k in ("Deload", "Reduced", "Travel"))}
 
 
-def _context(state: FitState, week: int) -> str:
+def _context(state: FitState, week: int, note: str | None = None, conflicts: list[dict] | None = None) -> str:
     program = state["program"]
     mains = sorted({e.exercise_id for s in program.sessions for e in s.exercises if e.role == "main"})
-    return "\n\n".join([
+    extra = []
+    if note:
+        extra.append(f"The user's check-in note: \"{note}\"")
+    for c in conflicts or []:
+        extra.append(f"CONFLICTING INFORMATION ({c['topic']}): the user says '{c['said']}', but the logs show "
+                     f"{c['logs']}. Priority rule: {c['rule']}. Do not propose more training volume; mention "
+                     "the disagreement kindly in the summary.")
+    return "\n\n".join(extra + [
         f"User goal: {state['profile'].goal}; experience: {state['profile'].experience}",
         f"Week {week} of the 4-week block just ended. Main lifts: "
         + ", ".join(f"{m} ({(exlib.get(m) or {'name': m})['name']})" for m in mains),
@@ -96,11 +103,17 @@ def analyst_node(state: FitState) -> dict:
     signals = [Signal(**s) for s in analysis["signals"]]
     T("tool", f"analytics (code) week {week}: " + "; ".join(f"{s.type}" + (f"[{s.target}]" if s.target else "")
                                                          for s in signals), {"analysis": analysis})
+    note = next(((m.payload or {}).get("text") for m in reversed(msgs)
+                 if (m.payload or {}).get("type") == "weekly_checkin" and (m.payload or {}).get("text")), None)
+    conflicts = analytics.self_report_conflicts(note, signals)
+    for c in conflicts:
+        T("decision", f"conflicting information ({c['topic']}): user says '{c['said']}' but logs show {c['logs']}; "
+                      f"{c['rule']}", {"conflict": c})
     kb_log: list[dict] = []
     tools = [make_progress_analytics_tool(state, week), kb.make_retrieve_knowledge_tool(kb_log)]
     try:
         review = run_tool_loop(get_llm(), "progress_analyst", system_prompt("progress_analyst"),
-                               _context(state, week), tools, WeeklyReview, T)
+                               _context(state, week, note, conflicts), tools, WeeklyReview, T)
         T("llm", f"proposed {[a.type + (f'[{a.target}]' if a.target else '') for a in review.adaptations]}: "
                  f"{short(review.summary, 140)}")
     except LLMError as exc:
@@ -131,6 +144,10 @@ def analyst_node(state: FitState) -> dict:
                 T("validator", f"{a.type}: cited {a.citation.source_id} (the proposal had no retrieved source)")
     retrieved = kb.retrieved_ids(kb_log)
 
+    if conflicts:   # said by code, so the user always hears which side won and why, whatever the LLM wrote
+        review.summary += " " + " ".join(
+            f"You mentioned '{c['said']}', but your logs show {c['logs']}. When the two disagree I go by the logs: "
+            f"{c['rule'].split(':')[0].split(' (')[0]}." for c in conflicts)
     chat = [ChatMsg(role="assistant", agent="progress_analyst", text=f"Week {week} check-in: {review.summary}")]
     by_owner: dict[str, list] = {}
     for a in accepted:

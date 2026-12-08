@@ -38,7 +38,8 @@ def _profile_text(state: FitState) -> str:
 def describe_event(ev: dict) -> str:
     t = ev["type"]
     if t == "weekly_checkin":
-        return f"End of week {ev['week']}: weekly check-in (the week's training and wellness logs are stored)."
+        note = f" They wrote: \"{ev['text']}\"" if ev.get("text") else ""
+        return f"End of week {ev['week']}: weekly check-in (the week's training and wellness logs are stored).{note}"
     if t == "missed_session":
         offer = f"; the user offers {', '.join(ev['offer_days'])}" if ev.get("offer_days") else ""
         return f"User missed '{ev['session']}' ({ev['day']}, week {ev['week']}){offer}. They said: \"{ev.get('text', '')}\""

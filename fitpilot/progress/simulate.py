@@ -34,12 +34,13 @@ class SimResult:
         return self.runner.values
 
 
-def run_simulation(persona_id: str, script: str | dict | None = None, weeks: int = 4, user_id: str | None = None,
+def run_simulation(persona_id: str | dict, script: str | dict | None = None, weeks: int = 4, user_id: str | None = None,
                    checkpointer=None, on_trace=None, on_event: Callable[[date, dict], None] | None = None,
                    store: LogStore | None = None, seed: int = 42, save_trace: bool = True,
                    on_answer: Callable[[dict, object], None] | None = None,
                    calendar: cal.MockCalendar | None = None) -> SimResult:
-    data = load_persona(persona_id)
+    data = load_persona(persona_id) if isinstance(persona_id, str) else persona_id   # a dict = inline persona
+    persona_id = data["id"]
     persona = PersonaUser(data)
 
     def answer(pending: dict):

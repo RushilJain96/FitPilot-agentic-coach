@@ -105,6 +105,21 @@ def expand_weeks(sessions: list[Session], limit: int | None) -> list[WeekPlan]:
 
 
 # ---------------------------------------------------------------- deterministic fallback
+LOADED = {"barbell", "dumbbell", "kettlebell", "machine", "cable"}
+
+
+def _fallback_rank(ex: dict, main: bool, p: UserProfile) -> tuple:
+    """Order search hits for the code designer: a main lift should be loadable (progressive overload needs
+    external load), a strength goal favours the barbell, beginners stay on beginner lifts, then lower joint
+    risk. Accessories keep the search order (beginner-friendly, fewest joint tags)."""
+    loaded = bool(set(ex["equipment"]) & LOADED)
+    too_hard = p.experience in (None, "beginner") and ex["level"] != "beginner"
+    if not main:
+        return (too_hard, len(ex["tags"]), ex["id"])
+    return (not loaded, p.goal == "strength" and "barbell" not in ex["equipment"], too_hard, len(ex["tags"]),
+            ex["id"])
+
+
 def fallback_draft(p: UserProfile) -> ProgramDraft:
     """Code-only designer: first safe search hit per slot, trimmed to the time limit."""
     split = candidate_splits(p)[0]
@@ -117,8 +132,9 @@ def fallback_draft(p: UserProfile) -> ProgramDraft:
         exs = []
         for slot in tmpl["slots"]:
             role_key, pattern = slot.split(":")
-            res = exlib.search(pattern=pattern, equipment=equipment, exclude_tags=exclude)
-            pick = next((x for x in res.get("results", []) if x["id"] not in used), None)
+            res = exlib.search(pattern=pattern, equipment=equipment, exclude_tags=exclude, k=50)
+            hits = sorted(res.get("results", []), key=lambda x: _fallback_rank(x, role_key == "main", p))
+            pick = next((x for x in hits if x["id"] not in used), None)
             if pick is None:
                 continue
             used.add(pick["id"])
@@ -137,9 +153,44 @@ def fallback_draft(p: UserProfile) -> ProgramDraft:
             else:
                 break
         sessions.append(Session(name=tmpl["name"], day=day, exercises=exs))
+    sessions = spare_back_to_back(sessions, p)
     sessions = trim_volume(sessions, p)
     return ProgramDraft(split_id=split["id"], rationale=f"Playbook default for {split['days']} days per week.",
                         sessions=sessions)
+
+
+def _hard(s: Session) -> set[str]:
+    return {m for e in s.exercises if e.role == "main" for m in (exlib.get(e.exercise_id) or {}).get("primary", [])
+            if (exlib.get(e.exercise_id) or {}).get("pattern") != "conditioning"}
+
+
+def spare_back_to_back(sessions: list[Session], p: UserProfile) -> list[Session]:
+    """Rule R6 for the code designer: on consecutive days no muscle is trained hard twice. The later session's
+    main lift is swapped for one of the same pattern that spares those muscles, or demoted to an accessory."""
+    sessions = [s.model_copy(deep=True) for s in sessions]
+    by_day = {WEEKDAYS.index(s.day): s for s in sessions}
+    equipment, exclude = exlib.available_equipment(p), exlib.excluded_tags(p)
+    acc = ranges(p)["accessory_reps"]
+    for idx in sorted(by_day):
+        nxt = by_day.get(idx + 1) or (by_day.get(0) if idx == 6 else None)
+        if nxt is None or nxt is by_day[idx]:
+            continue
+        overlap = _hard(by_day[idx]) & _hard(nxt)
+        for i, e in enumerate(nxt.exercises):
+            info = exlib.get(e.exercise_id) or {}
+            if e.role != "main" or not overlap & set(info.get("primary", [])):
+                continue
+            used = {x.exercise_id for x in nxt.exercises}
+            alts = [x for x in exlib.search(pattern=info["pattern"], equipment=equipment, exclude_tags=exclude,
+                                            k=50).get("results", [])
+                    if x["id"] not in used and not overlap & set(x["primary"])]
+            alts.sort(key=lambda x: _fallback_rank(x, True, p))
+            if alts:
+                nxt.exercises[i] = e.model_copy(update={"exercise_id": alts[0]["id"]})
+            else:
+                nxt.exercises[i] = e.model_copy(update={"role": "accessory", "rep_low": acc[0], "rep_high": acc[1]})
+            overlap = _hard(by_day[idx]) & _hard(nxt)
+    return sessions
 
 
 def trim_volume(sessions: list[Session], p: UserProfile) -> list[Session]:
