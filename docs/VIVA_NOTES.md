@@ -141,3 +141,32 @@ breaker and the fallback, in the trace.
 **What does NOT survive a fault?** An Intake LLM outage: free-text understanding needs the model,
 so onboarding stops cleanly after 3 attempts and says so. Being honest about this is better than a
 fake fallback that misreads the user.
+
+**"How do you persist state, and what did it cost?"** (D46) LangGraph checkpoints the whole state
+after every node by default; our trace and plan history grow, so one simulated month wrote 14 MB and
+the dev database reached 5.7 GB. We save only when a run pauses or ends (`durability="exit"`), keep
+the latest checkpoint per user (safe because no channel is a delta channel), and vacuum freed pages:
+1 checkpoint, 0.2 MB. A bonus: a run is now all-or-nothing if the process crashes mid-way.
+
+## M5: the web app
+
+**"Show me the agents working."** (likely demo) Run `uv run streamlit run app/streamlit_app.py`.
+Pick persona **P02**, press **Persona starts**, then **Let the persona answer** twice. The status box
+streams the trace live: Planner routing, Intake questions, the Designer's tool calls and the Safety
+Reviewer's rules. At the plan gate press **Approve**. At the calendar gate type "mornings at 7:00" and
+press **Use these times**: the Scheduler re-proposes at 07:00. Approve again. Then show the Calendar
+tab, the Agents tab (task graph), and Progress → **+1 week** with script E1 to show re-planning.
+
+**"Is the UI doing any of the reasoning?"** No (D47). It calls the same `Runner` as the CLI; the
+buttons only answer LangGraph interrupts. Swap the UI and the behaviour stays identical.
+
+**"Why Streamlit?"** It reruns the script top to bottom on each click. Fast to build, and it has
+chat, status boxes, Plotly and Graphviz built in. The cost is that long-lived objects (the Runner,
+the checkpointer) must be kept in `st.session_state` / `st.cache_resource`, or they would be rebuilt
+on every click.
+
+**"How do you test a UI?"** (D49) `AppTest` runs the script without a browser: set widget values,
+click buttons, then assert on what was rendered and on the side effects (calendar rows, logs).
+
+**Limitation to admit:** a single-user local demo. The simulated clock and fault switch are
+process-wide (D47).

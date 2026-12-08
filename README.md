@@ -10,10 +10,10 @@ live trace.
 > under 18, pregnant, in rehabilitation, or with a chronic medical condition or eating
 > disorder is referred to a professional instead of getting a plan.
 
-**Status: milestone M4 (calendar with approval gate, fault injection and recovery, exports).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
+**Status: milestone M5 (web app: chat, approval gates, plan, progress charts, calendar and a live agent trace).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
 for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decision.
 
-## What works now (M4)
+## What works now (M5)
 
 | Requirement | Where to see it |
 |---|---|
@@ -28,8 +28,9 @@ for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decisio
 
 | External action with approval | The Scheduler (code) proposes session times around the user's busy calendar; nothing is written until the user approves the exact changes (approve / other times / reject); re-synced after each adaptation |
 | Failure handling | `FAULT_INJECT` breaks any tool, the calendar or any agent's LLM on purpose; retries, a circuit breaker, coded fallbacks and an `.ics` fallback keep the run going (see below) |
+| Visible trace | The web app streams every agent step live while it runs, and draws the task graph coloured by status |
 
-The UI (M5) and the evaluation (M6) come next.
+The evaluation (M6) comes next.
 
 ## Setup
 
@@ -61,6 +62,28 @@ No key yet? Every command also runs offline with a scripted stand-in LLM:
 "smart", so use it for demos of the control flow and for tests.
 
 ## Run
+
+### Web app
+
+```powershell
+uv run streamlit run app/streamlit_app.py
+```
+
+It opens at http://localhost:8501. The app uses the same agents, checkpoints and calendar as the CLI.
+
+| Tab | What it shows |
+|---|---|
+| Chat | The conversation, with buttons for every gate: plan approval (approve / request changes / reject) and calendar changes (approve / other times / keep my calendar out of it). While the agents work, their trace streams live |
+| Plan | Any version of the plan by week, the diff from the previous version, nutrition, the cited sources, and downloads (Markdown, `.ics`, JSON) |
+| Progress | Simulate a day or a week (optionally with event script E1–E3), or report a missed session, pain, travel or a check-in yourself; e1RM, recovery, body weight and adherence charts |
+| Calendar | Two weeks of the mock calendar: busy time grey, FitPilot sessions green |
+| Agents & trace | The task graph (who does what, what depends on what), the messages between agents, and the full trace with filters |
+
+The sidebar picks the user and a persona that can answer for you (**Persona starts**, then
+**Let the persona answer / decide**), turns on fault injection, and shows LLM usage and the simulated date.
+The app is a local, single-user demo (see D47).
+
+### Command line
 
 Talk to FitPilot yourself (it resumes where you left off; `--new` starts over):
 
@@ -144,6 +167,13 @@ $env:FAULT_INJECT="calendar"; uv run fitpilot simulate P02 --events E1 --quiet; 
 | `llm_program_designer`, `llm_nutrition`, `llm_progress_analyst` | that agent's LLM | coded fallback designer / meal plan / policy defaults, marked in the trace |
 | `llm_intake` | the Intake LLM | stops cleanly after 3 attempts (free text needs the model) |
 
+Saved runs keep one checkpoint per user (`data/checkpoints.db`). If the file grew under an older
+version, shrink it once (each user's latest state is kept):
+
+```powershell
+uv run fitpilot compact
+```
+
 Inspect a saved run:
 
 ```powershell
@@ -173,7 +203,10 @@ The tests cover:
   E1, E2 and E3;
 - the scheduler (free slots, diffs against the calendar, invariant I7), the calendar gate (approve /
   other times / reject), `.ics` writing, transient and persistent faults, the circuit breaker, LLM
-  outages, and the exports.
+  outages, and the exports;
+- the web app: the chart, table and task-graph helpers, and the real Streamlit script driven headless
+  (persona to an approved plan and a written calendar, rejecting the calendar gate, a simulated week,
+  free-text intake).
 
 ## Project layout
 
@@ -182,6 +215,7 @@ config/            settings.yaml (limits + sources), safety_rules.yaml
 data/              exercises.yaml (hand-tagged library), playbook.yaml, foods.csv, personas/
 knowledge_base/    guideline, training_science, nutrition, safety, playbook (markdown + front matter)
 eval/              rag_questions.json, event_scripts/ (E1–E3)
+app/               streamlit_app.py (the web app)
 fitpilot/
   core/            config, clock, llm (Gemini/Groq/fake + rate limit + budget), state, trace
   planning/        tasks.py: task catalogue, validator (invariants), dispatcher
@@ -192,10 +226,11 @@ fitpilot/
   tools/           exercise_search, training_calculator, retrieve_knowledge, energy_calculator, food_lookup,
                    calendar (mock calendar, free slots, .ics)
   exports.py       plan.md, plan.json, sessions.ics
+  ui.py            tables, Plotly charts and the Graphviz task graph for the web app
   sim/             scripted LLM, persona user
   prompts/         one system prompt per agent
   graph.py         LangGraph wiring + SQLite checkpointer
-  runner.py        start / resume a user's run (CLI, tests, later the UI)
+  runner.py        start / resume a user's run (CLI, tests and the web app)
   cli.py
 tests/
 docs/              BLUEPRINT_v2.md, DECISIONS.md, VIVA_NOTES.md
@@ -206,6 +241,7 @@ docs/              BLUEPRINT_v2.md, DECISIONS.md, VIVA_NOTES.md
 - [LangGraph](https://github.com/langchain-ai/langgraph) and LangChain Core (MIT)
 - Google Gemini / Groq APIs (free tier)
 - [rich](https://github.com/Textualize/rich) (MIT) and pydantic (MIT)
+- [Streamlit](https://streamlit.io) (Apache 2.0) and [Plotly](https://plotly.com/python/) (MIT)
 - [Chroma](https://github.com/chroma-core/chroma) (Apache-2.0) with the all-MiniLM-L6-v2 sentence-embedding model (Apache-2.0)
 - Knowledge-base summaries cite their original sources (WHO, ACSM, ISSN, peer-reviewed papers); the
   summaries are our own wording.

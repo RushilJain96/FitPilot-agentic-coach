@@ -285,3 +285,39 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Measured** (`P02/E1` and `P09/E3`, 4 simulated weeks): every tool fault, the calendar faults and an LLM outage of the Planner, Designer, Nutrition Coach or Progress Analyst all finish the 4 weeks with an approved plan.
 - **Known limit:** an Intake LLM outage stops onboarding cleanly after 3 attempts, because understanding free text needs the model.
 - **Why:** robustness has to be demonstrable on demand, not claimed.
+
+### D46 — One checkpoint per user, saved only when a run pauses or ends
+- **Blueprint:** SQLite checkpointer (default settings).
+- **Found:** `data/checkpoints.db` had grown to 5.7 GB, of which 4 MB was live data.
+  - LangGraph saves a full copy of the state (trace, chat, plan history) after every node: one 4-week simulation wrote 110 checkpoints and 14 MB.
+  - The older copies are never read, because FitPilot only resumes the latest.
+  - Deleting a user's rows (reset) left free pages that SQLite does not give back.
+- **We did:**
+  - `durability="exit"`: one checkpoint is written when the run pauses at an interrupt or ends. A crash mid-run leaves the previous checkpoint, so each run is all-or-nothing.
+  - `CompactSqliteSaver.prune` keeps only each user's latest checkpoint and its writes after every run.
+  - New files use incremental auto-vacuum, so freed pages are released.
+  - `fitpilot compact` converts an existing file. It shrank a copy of the 5.7 GB file to 0.33 MB with every user's state unchanged.
+- **Safety of pruning:** LangGraph leaves `prune` unimplemented because of `DeltaChannel` state, whose latest checkpoint is rebuilt from older ones. Our state has no DeltaChannel; every channel stores its full value. A test guards that assumption.
+- **Result:** the 4-week simulation now leaves 1 checkpoint of 0.2 MB, and the test suite runs 3× faster.
+- **Why:** the brief asks for resumable runs, not time travel. Unbounded disk growth would hit any real user of the chat mode.
+
+### D47 — The web app is a thin layer over the same Runner, for one local user
+- **Blueprint:** a Streamlit UI with chat, plan, progress and trace views.
+- **We did:**
+  - `app/streamlit_app.py` calls the same `Runner` as the CLI and the tests (`start`, `resume`, `send_event`). It adds no agent logic. Gates are the same LangGraph interrupts; their buttons just send `"approve"`, `"reject"` or the user's edit text to `resume`.
+  - Charts, tables and the task graph are pure functions in `fitpilot/ui.py`, so they are unit-tested without a browser.
+  - Downloads (Markdown, `.ics`, JSON) are built in memory, so the web app writes nothing to `exports/`.
+- **Known limits:**
+  - One user at a time on one machine. The simulated clock and the fault switch (`FAULT_INJECT`) are process-wide, so two browser tabs share them. That is fine for a demo; a hosted multi-user app would need them per session.
+  - The persona buttons exist because the offline scripted LLM only parses persona-style answers. With a real LLM, typing free text works.
+- **Why:** one code path means what the tests check is what the demo shows.
+
+### D48 — The trace streams live while the agents work
+- **Blueprint:** "show the agentic process" in the UI.
+- **We did:** every run happens inside `st.status`, and the Runner's `on_event` callback appends each trace event to it as it happens, so routing, tool calls, validator checks and messages appear one by one. The last run's trace stays in an expander. The Agents tab draws the task graph with Graphviz (colour = status, border = owner) next to the full, filterable trace.
+- **Why:** the grader should see planning and re-planning as they happen, not only a final answer.
+
+### D49 — The app is tested headless with Streamlit's AppTest
+- **Blueprint:** manual UI checks.
+- **We did:** `tests/test_ui.py` runs the real script with `streamlit.testing.v1.AppTest`. A persona reaches an approved plan and a written calendar; rejecting the calendar gate writes nothing; a simulated week logs training and keeps the plan approved; free text reaches Intake. Checkpoints go to a temp folder; the calendar and logs are in memory (conftest), so tests never touch `data/`.
+- **Why:** catching a broken button in CI is cheaper than catching it during the viva demo.
