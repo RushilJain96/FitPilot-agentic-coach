@@ -23,7 +23,7 @@ Equipment = Literal["barbell", "dumbbell", "kettlebell", "machine", "cable", "ba
 InjuryArea = Literal["knee", "shoulder", "lower_back", "wrist", "elbow", "hip", "ankle", "neck"]
 Diet = Literal["omnivore", "vegetarian", "vegan", "pescatarian"]
 AgentName = Literal["planner", "intake", "program_designer", "nutrition", "safety_reviewer",
-                    "progress_analyst", "human", "user"]
+                    "progress_analyst", "scheduler", "human", "user"]
 # What a citation supports. Program and nutrition plans must cite every "required" decision (rule R11).
 Decision = Literal["split", "volume", "rep_range", "effort", "progression", "deload", "energy_target",
                    "protein_target", "rate_of_loss", "calorie_floor", "diet", "safety", "recovery", "general",
@@ -94,7 +94,8 @@ class IntakeState(BaseModel):
 # ---------------------------------------------------------------- planning
 TaskType = Literal["gather_requirements", "screen_readiness", "design_program", "revise_program",
                    "plan_nutrition", "revise_nutrition", "review_plan", "approve_plan",
-                   "weekly_review", "screen_pain", "adapt_program", "adapt_nutrition"]
+                   "weekly_review", "screen_pain", "adapt_program", "adapt_nutrition",
+                   "schedule_sessions", "approve_calendar", "write_calendar"]
 TaskStatus = Literal["pending", "in_progress", "waiting_human", "done", "failed", "cancelled"]
 
 
@@ -342,6 +343,27 @@ class ChatMsg(BaseModel):
 Status = Literal["new", "planning", "awaiting_user", "referred", "approved", "stopped", "failed"]
 
 
+# ---------------------------------------------------------------- calendar (M4)
+class CalendarChange(BaseModel):
+    action: Literal["create", "move", "delete"]
+    title: str
+    week: int
+    session: str
+    start: str | None = None           # ISO datetime (local time); None for delete
+    end: str | None = None
+    event_id: str | None = None        # existing event for move / delete
+    old_start: str | None = None
+    old_end: str | None = None
+    note: str = ""                     # e.g. "moved to 07:00: 'Team meeting' 17:30-19:00"
+
+
+class CalendarProposal(BaseModel):
+    program_version: int
+    changes: list[CalendarChange] = Field(default_factory=list)
+    unscheduled: list[str] = Field(default_factory=list)    # sessions with no free slot that day
+    preferred_time: str = "18:00"
+
+
 class FitState(TypedDict, total=False):
     user_id: str
     user_input: str | None
@@ -365,6 +387,10 @@ class FitState(TypedDict, total=False):
     review: SafetyReview | None
     review_count: int
     approved_version: int | None
+    calendar_proposal: CalendarProposal | None
+    calendar_sync: bool | None         # False once the user said "keep my calendar out of it"
+    calendar_prefs: dict               # {"preferred_time": "07:00"}
+    calendar_version: int | None       # program version the calendar matches
     pending: Pending | None
     chat: Annotated[list[ChatMsg], operator.add]
     trace: Annotated[list[TraceEvent], operator.add]
@@ -375,4 +401,4 @@ STATE_CLASSES = [Injury, UserProfile, ProfileExtraction, Conflict, IntakeState, 
                  PlanPatch, AgentMessage, Pending, PlannedExercise, Session, ProgramDraft, WeekPlan,
                  TrainingBlock, Violation, SafetyReview, ReviewExplanation, ChatMsg, TraceEvent, Citation,
                  MealItem, Meal, NutritionDraft, Targets, MacroLine, MealPlanMeal, NutritionPlan, Signal,
-                 Adaptation, WeeklyReview]
+                 Adaptation, WeeklyReview, CalendarChange, CalendarProposal]

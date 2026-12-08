@@ -46,10 +46,31 @@ def env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
+_fault_calls: dict[str, int] = {}
+
+
 def fault_injected(tool_name: str) -> bool:
-    """True when FAULT_INJECT lists this tool (used by the failure scenarios)."""
+    """True when FAULT_INJECT makes this call of the tool fail (used by the failure scenarios).
+
+    ``FAULT_INJECT=calendar`` fails every call (an outage); ``FAULT_INJECT=calendar:2`` fails only the
+    first two calls in this process (a transient fault that a retry recovers from).
+    """
     raw = os.getenv("FAULT_INJECT", "")
-    return tool_name in {x.strip() for x in raw.split(",") if x.strip()}
+    for item in (x.strip() for x in raw.split(",") if x.strip()):
+        name, _, times = item.partition(":")
+        if name.strip() != tool_name:
+            continue
+        if not times:
+            return True
+        n = _fault_calls.get(tool_name, 0) + 1
+        _fault_calls[tool_name] = n
+        return n <= int(times)
+    return False
+
+
+def reset_faults() -> None:
+    """Forget how many transient faults have fired (tests, a new simulation)."""
+    _fault_calls.clear()
 
 
 def demo_flaw(name: str) -> bool:

@@ -188,6 +188,14 @@ class LLMClient:
 Responder = Callable[[str, str, list[BaseMessage], Any], Any]
 
 
+def check_llm_fault(agent: str) -> None:
+    """FAULT_INJECT=llm (every agent) or llm_<agent> (one agent; ':N' = only the first N calls)."""
+    from fitpilot.core.config import fault_injected
+
+    if fault_injected("llm") or fault_injected(f"llm_{agent}"):
+        raise LLMError(f"LLM unavailable for {agent} (injected fault)")
+
+
 class ScriptedLLM:
     """Offline LLM for tests and demos without a key.
 
@@ -199,8 +207,11 @@ class ScriptedLLM:
         self.responder = responder
         self.name = name
         self.usage = Usage()
+        self.check_faults = True          # the Router checks instead when it wraps this client
 
     def structured(self, agent, messages, schema):
+        if self.check_faults:
+            check_llm_fault(agent)
         self.usage.add(agent, None)
         out = self.responder(agent, "structured", messages, schema)
         if isinstance(out, dict):
@@ -208,6 +219,8 @@ class ScriptedLLM:
         return out
 
     def with_tools(self, agent, messages, tools):
+        if self.check_faults:
+            check_llm_fault(agent)
         self.usage.add(agent, None)
         return self.responder(agent, "tools", messages, tools)
 
@@ -277,6 +290,8 @@ class Router:
         self.usage = Usage()
         for c in [default, *clients.values()]:
             c.usage = self.usage
+            if hasattr(c, "check_faults"):
+                c.check_faults = False
         names = sorted({c.name for c in [default, *clients.values()]})
         self.name = " + ".join(names) if len(names) > 1 else names[0]
 
@@ -294,6 +309,7 @@ class Router:
                 c.on_wait = fn
 
     def structured(self, agent, messages, schema):
+        check_llm_fault(agent)
         c = self.client(agent)
         key = self.cache and ResponseCache.key(c.name, "structured", messages, json.dumps(schema.model_json_schema()))
         if key and (hit := self.cache.get(key)):
@@ -305,6 +321,7 @@ class Router:
         return out
 
     def with_tools(self, agent, messages, tools):
+        check_llm_fault(agent)
         c = self.client(agent)
         key = self.cache and ResponseCache.key(c.name, "tools", messages, ",".join(sorted(t.name for t in tools)))
         if key and (hit := self.cache.get(key)):

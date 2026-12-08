@@ -72,3 +72,13 @@ progress:
 pain:
   red_flags: [sharp, worsening, getting worse, swelling, swollen, numb, tingling, "can't bear weight",
               "cannot bear weight", "several days", "for days", popping, gave way, locking]
+
+calendar:
+  preferred_time: "18:00"       # first choice for a session start, local time
+  earliest: "06:00"             # the scheduler searches free slots in this window
+  latest: "21:30"               # sessions must end by this time
+  step_minutes: 15
+  buffer_minutes: 10            # added to the session length (changing, travel to the gym)
+  retries: 2                    # calendar write attempts after the first one, then fall back to .ics
+  default_busy:                 # a user with no calendar data is assumed to work these hours
+    - {days: [mon, tue, wed, thu, fri], start: "09:00", end: "17:30", title: "Work"}
