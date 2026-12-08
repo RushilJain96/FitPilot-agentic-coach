@@ -18,6 +18,26 @@ def offline_llm(monkeypatch):
     set_llm(None)
 
 
+@pytest.fixture(autouse=True)
+def isolated_side_effects(monkeypatch, tmp_path):
+    """No test touches data/ or exports/: in-memory calendar and log store, exports to a temp folder."""
+    from fitpilot import exports
+    from fitpilot.core import clock
+    from fitpilot.core.config import reset_faults
+    from fitpilot.progress.store import LogStore, set_store
+    from fitpilot.tools.calendar import MockCalendar, set_calendar
+
+    set_calendar(MockCalendar(":memory:"))
+    set_store(LogStore(":memory:"))
+    monkeypatch.setattr(exports, "EXPORT_DIR", tmp_path / "exports")
+    reset_faults()
+    yield
+    set_calendar(None)
+    set_store(None)
+    clock.set_today(None)
+    reset_faults()
+
+
 @pytest.fixture
 def profile() -> UserProfile:
     return UserProfile(age=30, goal="muscle_gain", experience="beginner", days_per_week=3,
