@@ -10,10 +10,10 @@ live trace.
 > under 18, pregnant, in rehabilitation, or with a chronic medical condition or eating
 > disorder is referred to a professional instead of getting a plan.
 
-**Status: milestone M3 (progress loop: logs, weekly check-ins, adaptive re-planning).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
+**Status: milestone M4 (calendar with approval gate, fault injection and recovery, exports).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
 for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decision.
 
-## What works now (M3)
+## What works now (M4)
 
 | Requirement | Where to see it |
 |---|---|
@@ -26,7 +26,10 @@ for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decisio
 | Safety in code | Rules R1–R13 in `fitpilot/safety/rules.py`, each unit-tested |
 | Progress loop and re-planning | Simulated weeks of logs; events (missed session, pain, travel, weekly check-in) enter through the Planner; the Progress Analyst reads code-computed signals and proposes policy-checked adaptations; the Designer applies them to the coming weeks only, as a new version with a diff for approval |
 
-The calendar (M4), the UI (M5) and the evaluation (M6) come next.
+| External action with approval | The Scheduler (code) proposes session times around the user's busy calendar; nothing is written until the user approves the exact changes (approve / other times / reject); re-synced after each adaptation |
+| Failure handling | `FAULT_INJECT` breaks any tool, the calendar or any agent's LLM on purpose; retries, a circuit breaker, coded fallbacks and an `.ics` fallback keep the run going (see below) |
+
+The UI (M5) and the evaluation (M6) come next.
 
 ## Setup
 
@@ -113,6 +116,34 @@ uv run fitpilot simulate P02 --events E1
 At the end it prints every program version (why, from which week, what changed), the nutrition
 versions and the logged e1RM per week. With `$env:LLM_PROVIDER="fake"` it runs with no API calls.
 
+### Calendar, exports and faults
+
+After a plan is approved, FitPilot proposes calendar times (mock calendar in `data/calendar.db`,
+never a real one) and asks before writing. Export a saved user's plan:
+
+```powershell
+uv run fitpilot export --user P02
+```
+
+This writes `exports/P02/plan.md`, `plan.json` and `sessions.ics` (import it into any calendar app).
+
+Break things on purpose and watch the recovery in the trace:
+
+```powershell
+$env:FAULT_INJECT="calendar"; uv run fitpilot simulate P02 --events E1 --quiet; $env:FAULT_INJECT=""
+```
+
+| `FAULT_INJECT` | What fails | What FitPilot does |
+|---|---|---|
+| `calendar` | every calendar call | 3 attempts, then sessions saved as `.ics` and the user told; plan unchanged |
+| `calendar:1` | the first calendar call | retry succeeds |
+| `calendar_write` | calendar writes | stops after one failed change (circuit breaker), `.ics` fallback |
+| `retrieve_knowledge` | the knowledge base | plan labelled "sources unavailable" (never invented citations) |
+| `exercise_search`, `training_calculator`, `energy_calculator`, `food_lookup`, `progress_analytics` | that tool | the agent sees the error and continues; code checks still decide |
+| `llm_planner` | the Planner's LLM | coded default task plans and feedback routing |
+| `llm_program_designer`, `llm_nutrition`, `llm_progress_analyst` | that agent's LLM | coded fallback designer / meal plan / policy defaults, marked in the trace |
+| `llm_intake` | the Intake LLM | stops cleanly after 3 attempts (free text needs the model) |
+
 Inspect a saved run:
 
 ```powershell
@@ -139,7 +170,10 @@ The tests cover:
   aggressive-diet revision loop, and the Nutrition Coach asking Intake for missing body data;
 - progress analytics (adherence, e1RM, plateau, recovery baseline, weight trend), the adaptation
   policy, every adaptation operation and its diff, R10 pain handling, and full simulated runs of
-  E1, E2 and E3.
+  E1, E2 and E3;
+- the scheduler (free slots, diffs against the calendar, invariant I7), the calendar gate (approve /
+  other times / reject), `.ics` writing, transient and persistent faults, the circuit breaker, LLM
+  outages, and the exports.
 
 ## Project layout
 
@@ -151,11 +185,13 @@ eval/              rag_questions.json, event_scripts/ (E1–E3)
 fitpilot/
   core/            config, clock, llm (Gemini/Groq/fake + rate limit + budget), state, trace
   planning/        tasks.py: task catalogue, validator (invariants), dispatcher
-  agents/          planner, intake, designer, nutrition, analyst, reviewer, human gate, base tool loop
+  agents/          planner, intake, designer, nutrition, analyst, reviewer, scheduler (code), human gate, base tool loop
   progress/        store (SQLite logs), simulator, analytics, policy, adapt (versions + diffs), simulate
   rag/             store.py (load, chunk, BM25, Chroma, RRF, MMR), eval.py
   safety/          rules.py: rule engine
-  tools/           exercise_search, training_calculator, retrieve_knowledge, energy_calculator, food_lookup
+  tools/           exercise_search, training_calculator, retrieve_knowledge, energy_calculator, food_lookup,
+                   calendar (mock calendar, free slots, .ics)
+  exports.py       plan.md, plan.json, sessions.ics
   sim/             scripted LLM, persona user
   prompts/         one system prompt per agent
   graph.py         LangGraph wiring + SQLite checkpointer

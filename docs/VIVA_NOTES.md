@@ -117,3 +117,27 @@ each version stores a code-computed diff, which the approval prompt shows. Rejec
 returns to the last approved version. A bug found in testing is a good story: a travel week broke
 the volume cap, the old "regenerate" path then silently undid two earlier adaptations — so the
 Designer now repairs adapted versions with code (`cap_volume`) instead of rebuilding them.
+
+## M4: calendar, faults and exports
+
+**"Where is human approval for external actions?"** (likely question) Writing to the calendar.
+The Scheduler only *proposes* (create / move / delete, with reasons such as "busy: Spanish class");
+`approve_calendar` interrupts the graph; only `write_calendar` calls the tool, and invariant I7 makes
+every write depend on a *fresh* approval of those exact changes. Reject = sync off; edit = "mornings
+at 7:00" → re-proposed. Demo: `tests/test_calendar.py`.
+
+**"Why is the Scheduler not an agent?"** Free-slot search is deterministic arithmetic; an LLM would
+only add cost and the chance of a double booking. Agents are used where judgement is needed.
+
+**Idempotent sync**: the scheduler diffs the desired schedule against the calendar, so re-running it
+changes nothing, and after an adaptation only the moved session is touched.
+
+**Fault handling vocabulary**: *transient* fault → retry; *persistent* fault → *circuit breaker*
+(stop calling a dead service) and *graceful degradation* (.ics file, labelled "sources unavailable",
+coded fallbacks). Every tool returns `{"ok", "error"}` and never raises, so the agent can reason
+about the error instead of crashing. Demo: `FAULT_INJECT=calendar_write` shows 3 attempts, then the
+breaker and the fallback, in the trace.
+
+**What does NOT survive a fault?** An Intake LLM outage: free-text understanding needs the model,
+so onboarding stops cleanly after 3 attempts and says so. Being honest about this is better than a
+fake fallback that misreads the user.

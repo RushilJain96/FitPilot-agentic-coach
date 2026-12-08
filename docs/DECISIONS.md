@@ -252,3 +252,36 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Blueprint:** a weekly cron job runs the analyst.
 - **We did:** every simulated event (missed session, pain, travel, weekly check-in) is sent to the graph as `event`. The Planner LLM proposes the tasks (for example `screen_pain` then `adapt_program`); the task validator checks them; a coded default patch is used if the LLM fails. The Planner forwards the event to the owners as a message.
 - **Why:** this is the re-planning requirement, done properly. The same entry point serves the scheduler (M4) and the UI (M5).
+
+## M4 decisions (calendar, faults, exports)
+
+### D42 — The Scheduler is code, and every calendar write is approved first
+- **Blueprint:** a calendar tool with approval for writes; the Scheduler is a code step.
+- **We did:**
+  - After a plan version is approved, the human gate adds `schedule_sessions`. Invariant I7 then adds a fresh `approve_calendar` gate and a `write_calendar` task after it, so a write can never reuse an older approval.
+  - The Scheduler finds, for each coming session, the free slot closest to the preferred time (default 18:00, between 06:00 and 21:30) around the user's busy events. It compares this with the calendar and proposes only the differences: create, move, change length, or delete. Past events are never touched.
+  - The gate shows each change and why ("at 19:30 instead of 18:00 (busy: Spanish class)").
+    - **Edit** takes a time in plain words ("mornings at 7:00"; parsed by code) and re-proposes.
+    - **Reject** turns calendar sync off and writes nothing.
+  - After each adaptation the calendar is synced again (the missed Monday moves to Saturday). When nothing changed, no gate is shown.
+- **Why:** writing to someone's calendar is the external side effect the brief says needs approval. Finding a free slot is arithmetic, not judgement, so an LLM would add cost and risk and nothing else.
+
+### D43 — A mock calendar instead of Google Calendar
+- **Blueprint:** mock by default, Google optional.
+- **We did:** a SQLite mock (`data/calendar.db`) with the same operations a real calendar API has (free_slots / create / move / delete). Personas carry their busy times (`calendar_busy`; default 09:00–17:30 work on weekdays). Google Calendar is not implemented.
+- **Why:** Google needs OAuth on the user's account, which we were not to set up without asking, and the evaluation must never touch a real calendar. The scheduler only depends on the tool interface, so a Google client could replace the mock later.
+
+### D44 — .ics files and plan exports written by our own code
+- **Blueprint:** `icalendar` library; Markdown plan and grocery list.
+- **We did:** `to_ics` writes RFC 5545 by hand (~30 lines): CRLF line endings, escaping, 75-octet line folding that never splits a UTF-8 character, floating local times. A small reader is used by the tests to round-trip it. `fitpilot export` writes `plan.md` (profile, every week, plan changes, nutrition, grocery list, sources, disclaimer), `plan.json` and `sessions.ics` to `exports/<user>/` (git-ignored).
+- **Why:** one less dependency for a few lines of well-specified text. Local files are not an external action, so they need no approval.
+
+### D45 — Fault injection covers tools, the calendar and every LLM role
+- **Blueprint:** `FAULT_INJECT` makes a tool fail.
+- **We did:**
+  - **Fault names:** `FAULT_INJECT` takes a tool name (persistent outage), `name:N` (only the first N calls fail, a transient fault), `calendar_write` (reads work, writes fail), and `llm` / `llm_<agent>` (that agent's LLM is down).
+  - **Calendar recovery:** calendar calls are retried twice. After that the sessions are exported to `.ics` and the user is told; the plan itself is unaffected. A circuit breaker stops writing after the first change has used up its retries.
+  - **Planner fallback:** when the Planner LLM fails on user feedback, coded routing revises the plan the feedback is about. Before this, an edit was silently dropped.
+- **Measured** (`P02/E1` and `P09/E3`, 4 simulated weeks): every tool fault, the calendar faults and an LLM outage of the Planner, Designer, Nutrition Coach or Progress Analyst all finish the 4 weeks with an approved plan.
+- **Known limit:** an Intake LLM outage stops onboarding cleanly after 3 attempts, because understanding free text needs the model.
+- **Why:** robustness has to be demonstrable on demand, not claimed.
