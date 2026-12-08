@@ -10,10 +10,10 @@ live trace.
 > under 18, pregnant, in rehabilitation, or with a chronic medical condition or eating
 > disorder is referred to a professional instead of getting a plan.
 
-**Status: milestone M2 (RAG with citations, Nutrition Coach).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
+**Status: milestone M3 (progress loop: logs, weekly check-ins, adaptive re-planning).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
 for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decision.
 
-## What works now (M2)
+## What works now (M3)
 
 | Requirement | Where to see it |
 |---|---|
@@ -23,9 +23,10 @@ for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decisio
 | Tool calling | The agents choose their own calls: `exercise_search`, `training_calculator`, `retrieve_knowledge`, `energy_calculator`, `food_lookup`; the Reviewer runs `safety_check` |
 | Planning & re-planning | Task graph proposed by the Planner LLM, validated by code (`CHECK` lines), re-planned on review failures, user feedback, and missing data discovered by an agent |
 | Human-in-the-loop | LangGraph `interrupt()` for every question and for plan approval (approve / edit / reject); runs resume from a SQLite checkpoint |
-| Safety in code | Rules R1–R9, R11–R13 in `fitpilot/safety/rules.py`, each unit-tested |
+| Safety in code | Rules R1–R13 in `fitpilot/safety/rules.py`, each unit-tested |
+| Progress loop and re-planning | Simulated weeks of logs; events (missed session, pain, travel, weekly check-in) enter through the Planner; the Progress Analyst reads code-computed signals and proposes policy-checked adaptations; the Designer applies them to the coming weeks only, as a new version with a diff for approval |
 
-The progress loop (M3), the calendar (M4), the UI (M5) and the evaluation (M6) come next.
+The calendar (M4), the UI (M5) and the evaluation (M6) come next.
 
 ## Setup
 
@@ -94,6 +95,24 @@ The documents in `knowledge_base/` are short summaries written for this project,
 source (DOI or official page). They are marked `verified: false` until a human has checked them
 against the source. `data/foods.csv` holds approximate, hand-entered per-100 g values.
 
+### Simulated weeks (progress loop)
+
+Onboard a persona, then simulate four weeks of training logs and scripted events. It runs in
+memory by default; `--save` keeps logs, checkpoints and the trace in `data/`:
+
+```powershell
+uv run fitpilot simulate P02 --events E1
+```
+
+| Script | What happens | What to look for |
+|---|---|---|
+| E1 (P02) | bench press stalls, Monday missed (Saturday offered), mild knee pain, hotel week with dumbbells and bands, poor sleep | session moved; step-ups removed at once and replaced after approval; travel version of week 3; rep-scheme change after the stall; "week 4 is already a deload" |
+| E2 (P02) | sharp, swollen knee in week 1 | referral, plan paused (R10 red flag) |
+| E3 (P09) | weight stops falling, two sessions missed in week 3 | shorter sessions after low adherence; −100 kcal after two weeks off target |
+
+At the end it prints every program version (why, from which week, what changed), the nutrition
+versions and the logged e1RM per week. With `$env:LLM_PROVIDER="fake"` it runs with no API calls.
+
 Inspect a saved run:
 
 ```powershell
@@ -117,7 +136,10 @@ The tests cover:
   and re-plan, LLM failure fallback, an invented exercise caught by R13, and resume from a checkpoint;
 - retrieval (chunking, BM25, MMR, a retrieval-quality floor), the citation rule R11 and a knowledge-base outage;
 - nutrition maths (Mifflin–St Jeor, portion scaling), rules R8/R9/R12, diet and avoid lists, the
-  aggressive-diet revision loop, and the Nutrition Coach asking Intake for missing body data.
+  aggressive-diet revision loop, and the Nutrition Coach asking Intake for missing body data;
+- progress analytics (adherence, e1RM, plateau, recovery baseline, weight trend), the adaptation
+  policy, every adaptation operation and its diff, R10 pain handling, and full simulated runs of
+  E1, E2 and E3.
 
 ## Project layout
 
@@ -125,11 +147,12 @@ The tests cover:
 config/            settings.yaml (limits + sources), safety_rules.yaml
 data/              exercises.yaml (hand-tagged library), playbook.yaml, foods.csv, personas/
 knowledge_base/    guideline, training_science, nutrition, safety, playbook (markdown + front matter)
-eval/              rag_questions.json
+eval/              rag_questions.json, event_scripts/ (E1–E3)
 fitpilot/
-  core/            config, llm (Gemini/Groq/fake + rate limit + budget), state, trace
+  core/            config, clock, llm (Gemini/Groq/fake + rate limit + budget), state, trace
   planning/        tasks.py: task catalogue, validator (invariants), dispatcher
-  agents/          planner, intake, designer, nutrition, reviewer, human gate, base tool loop
+  agents/          planner, intake, designer, nutrition, analyst, reviewer, human gate, base tool loop
+  progress/        store (SQLite logs), simulator, analytics, policy, adapt (versions + diffs), simulate
   rag/             store.py (load, chunk, BM25, Chroma, RRF, MMR), eval.py
   safety/          rules.py: rule engine
   tools/           exercise_search, training_calculator, retrieve_knowledge, energy_calculator, food_lookup

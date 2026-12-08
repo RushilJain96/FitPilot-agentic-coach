@@ -192,3 +192,63 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Blueprint:** USDA FoodData Central.
 - **We did:** `data/foods.csv`, 47 common foods with rounded, approximate per-100 g values, a diet class and allergen tags. The CLI labels the values as approximate.
 - **Why:** no download or API key was approved, and lookup has to work offline. It can be swapped for the USDA data later without changing the tool's interface.
+
+## M3 decisions (progress loop, events, adaptive re-planning)
+
+### D36 — Simulated time, a SQLite log store and seeded event scripts
+- **Blueprint:** "the user logs workouts and wellness; the system adapts weekly".
+- **We did:**
+  - `core/clock.py` is the only source of "today"; the simulator sets it.
+  - Logs go to SQLite (`data/fitpilot.db`): sessions, sets (weight, reps, RIR), daily wellness and events.
+  - `LogSimulator` writes four weeks of plausible logs for a persona from a seeded random generator. It follows the program version in effect each day.
+  - YAML scripts in `eval/event_scripts/` (E1–E3) add the scenario: a stalled lift, a missed session, pain, travel, poor sleep, a weight stall, low adherence.
+  - `fitpilot simulate P02 --events E1` drives onboarding and then every simulated day through the same graph.
+- **Why:** nobody can log four real weeks before the deadline. Seeded scripts make every scenario reproducible, in tests and in the viva.
+
+### D37 — Analytics and the adaptation policy are code; the LLM chooses and explains
+- **Blueprint:** the Progress Analyst reads the logs and suggests changes.
+- **We did:**
+  - `progress/analytics.py` computes adherence, the weekly best e1RM per loaded main lift, recovery against the user's own 14-day baseline, and the 7-day-average weight trend. From these it produces typed signals: plateau, low_recovery, low_adherence, weight_off_target, on_track.
+  - A policy table (`progress/policy.py`) lists the adaptations each signal allows. Examples: a plateau allows a rep-scheme change or a variation swap, never a calorie cut; low recovery allows less volume or an earlier deload, never more work.
+  - The Analyst LLM calls `progress_analytics` and `retrieve_knowledge`, chooses among the allowed options and explains them. `policy.validate` drops anything else, including calorie changes above 150 kcal.
+- **Detector design, measured** (150 seeds, P02, simulated logs):
+  - A one-week comparison with a 1 % margin flagged **9 %** of *progressing* lifts and caught only 64 % of stalled ones. Each set's e1RM is accurate only to about weight/30 (whole reps), plus about 1 % day-to-day variation.
+  - We use margin 0 (this week's best below the previous best). That flags **1 %** of progressing lifts. It catches 72 % of slipping stalls at the first check-in and 98 % a week later.
+  - A perfectly flat stall is caught only about 32 % of the time after one week. This is a stated limitation.
+- **Other detector rules:**
+  - Deload, reduced and travel weeks are not compared.
+  - When recovery is low in the same week, plateau flags are set aside, because a dip during poor sleep is fatigue.
+  - Bodyweight and band exercises are not judged, since their e1RM is meaningless.
+- **Why:** the thresholds are safety- and quality-relevant and must be testable. The LLM adds the part code is bad at: choosing between valid options and explaining them to the user.
+
+### D38 — Adaptations are code operations on future weeks, with versions and diffs
+- **Blueprint:** the Designer regenerates the plan.
+- **We did:**
+  - The Designer applies adaptations with code (`progress/adapt.py`): change_rep_scheme, swap_variation, reduce_volume, deload_forward, shorten_sessions, drop_session, move_session, travel_week, fill_slots, adjust_calories.
+  - They act on a copy of the block from the current week on. `current_week` and `days_done` mark history, which is never edited. `cap_volume` keeps every coming week under the R7 cap after swaps or fills.
+  - Each new version gets a reason and a code-computed diff ("Week 2: 'Upper A' moved mon -> sat"). The diff is reviewed by the rule engine and shown in the approval prompt.
+  - If the reviewer rejects an adapted version, the Designer repairs it in code instead of rebuilding the block. A user-requested rebuild keeps the weeks already lived.
+  - No change means no new version, and the user is told why (for example, "week 4 is already a deload").
+  - In the last week of the block, program changes are left for the next block; calorie changes still apply.
+- **Why:**
+  - Regenerating a whole block mid-way throws away the user's history and costs a large LLM call.
+  - During testing, a travel week broke the volume cap, and the regenerate path then silently undid the missed-session move and the travel week. Code operations make each change small, explainable and checkable.
+
+### D39 — Pain (R10): remove at once, refer on red flags, approve the replacement
+- **Blueprint:** every plan change needs user approval.
+- **We did:**
+  - A pain report adds a `screen_pain` task first (invariant I6).
+  - If the report contains a red flag (sharp, swelling, numbness, worsening, lasting days, …), the user is referred and the plan is paused.
+  - Otherwise the painful exercise (and anything tagged unsafe for that area) is removed from every coming session **immediately, without waiting for approval**. The removed ids are stored, and R10 stops them coming back.
+  - The Designer's replacement then goes through review and approval as usual.
+- **Why:** removing an exercise is the safe default; asking "may I stop making you do the thing that hurts?" is not a real choice. The approval gate still covers what is *added*. This is the one deliberate exception to "every change is approved".
+
+### D40 — Safety rules judge only the coming weeks
+- **Blueprint:** rules check the plan.
+- **We did:** `active_weeks` and `active_sessions` skip the weeks before `current_week` and the days of the current week that are already done. R4, R5, R6, R7, R10 and R13 use them. R6 (rest days) also respects extra days the user offered and travel weeks.
+- **Why:** a session done on Monday cannot be fixed on Wednesday. Without this, R10 flagged the step-ups the user had already done before reporting pain.
+
+### D41 — Events enter through the Planner
+- **Blueprint:** a weekly cron job runs the analyst.
+- **We did:** every simulated event (missed session, pain, travel, weekly check-in) is sent to the graph as `event`. The Planner LLM proposes the tasks (for example `screen_pain` then `adapt_program`); the task validator checks them; a coded default patch is used if the LLM fails. The Planner forwards the event to the owners as a message.
+- **Why:** this is the re-planning requirement, done properly. The same entry point serves the scheduler (M4) and the UI (M5).

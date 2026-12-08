@@ -76,5 +76,44 @@ P09 is the demo: the user asks for the most aggressive diet, v1 has a 40 % defic
 trace, and the Nutrition Coach adding `gather_requirements` itself when weight/height are missing.
 
 **RAG evaluation:** `fitpilot rag-eval`. With BM25 only: hit@1 0.80, hit@5 0.95, MRR 0.84 on 20
-questions. The misses are paraphrases, which is the case embeddings are for. We did not tune the
+questions at M2; 0.75 / 0.95 / 0.81 after M3 added an "Adapting the plan" playbook section (one
+question moved from rank 1 to 2: a new chunk changes BM25's IDF and average length for every query). The misses are paraphrases, which is the case embeddings are for. We did not tune the
 documents to the test questions; that would overfit the evaluation.
+
+## M3: progress loop and adaptive re-planning
+
+**"What happens after the plan is approved?"** Every simulated day: the simulator writes logs
+(sets with weight/reps/RIR, sleep, soreness, energy, body weight) and any events, and each event is
+sent into the same graph. The Planner turns an event into tasks (re-planning), the specialist agent
+acts, the Safety Reviewer checks, and the user approves the diff. Demo: `fitpilot simulate P02 --events E1`.
+
+**e1RM (estimated one-rep max)**: Epley, `weight × (1 + reps_to_failure / 30)`, with reps to failure
+= reps done + RIR. It turns "8 reps at 30 kg, 2 left" and "5 reps at 34 kg" into one comparable number.
+
+**"How do you detect a plateau, and how reliable is it?"** (likely question; D37) This week's best
+e1RM of a loaded main lift is below its previous best, ignoring deload and travel weeks. We measured
+the rule on 150 simulated seeds:
+- a 1 % margin wrongly flagged 9 % of progressing lifts;
+- margin 0 wrongly flags 1 %, and catches 72 % of slipping stalls after one week and 98 % after two.
+
+Whole reps make one set's e1RM accurate to only about weight/30 (~3 %), so one week is weak
+evidence. That is why the response is mild (a rep-scheme change) and the user approves it.
+
+**Recovery score**: the mean of sleep hours (vs 8 h), sleep quality, inverted soreness and energy,
+scaled 0–100. A day is low when it is 15 points under *the user's own* first-14-day baseline (or
+under 50), so a naturally short sleeper is not flagged every day.
+
+**"Why is the policy code and not the LLM?"** The LLM chooses *among* allowed adaptations and
+explains them; `policy.validate` drops anything the detected signals do not allow (no calorie cut for
+a stalled bench press, no extra work when recovery is low, at most 150 kcal per change). Same pattern
+as nutrition: model for judgement and language, code for limits.
+
+**"Isn't removing an exercise without approval against human-in-the-loop?"** (D39) Removal is the
+safe default and cannot hurt the user; the *replacement* is approved as usual. Red-flag words
+(sharp, swelling, numbness, worsening, lasting days) mean referral, not a swap.
+
+**Versions and diffs**: adaptations change only the coming weeks (`current_week`, `days_done`), and
+each version stores a code-computed diff, which the approval prompt shows. Rejecting an adaptation
+returns to the last approved version. A bug found in testing is a good story: a travel week broke
+the volume cap, the old "regenerate" path then silently undid two earlier adaptations — so the
+Designer now repairs adapted versions with code (`cap_volume`) instead of rebuilding them.
