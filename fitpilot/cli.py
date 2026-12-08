@@ -6,6 +6,7 @@
     uv run fitpilot show                        print the stored profile, task graph and plan
     uv run fitpilot ingest                      build the embedding index of knowledge_base/ (optional)
     uv run fitpilot rag-eval                    measure retrieval quality (hit@k, MRR)
+    uv run fitpilot simulate P02 --events E1    onboard a persona, then simulate 4 weeks of logs and events
 """
 from __future__ import annotations
 
@@ -313,6 +314,88 @@ def cmd_rag_eval(args) -> int:
     return 0
 
 
+def render_versions(values: dict) -> None:
+    approved = values.get("approved_version")
+    t = Table(title="Program versions", title_justify="left", header_style="bold", show_lines=True)
+    for col in ("v", "from week", "why", "what changed"):
+        t.add_column(col)
+    for b in values.get("program_history") or []:
+        mark = " (in effect)" if b.version == approved else ""
+        t.add_row(f"{b.version}{mark}", str(b.current_week), escape(b.reason or ("initial plan" if b.version == 1 else "revised before approval")),
+                  escape("\n".join(b.diff) or "-"))
+    console.print(t)
+    nh = values.get("nutrition_history") or []
+    if len(nh) > 1 or any(n.reason for n in nh):
+        t = Table(title="Nutrition versions", title_justify="left", header_style="bold")
+        for col in ("v", "kcal", "protein g", "why", "what changed"):
+            t.add_column(col)
+        for n in nh:
+            t.add_row(str(n.version), str(n.targets.kcal), str(n.targets.protein_g), escape(n.reason or "initial plan"),
+                      escape("; ".join(n.diff) or "-"))
+        console.print(t)
+
+
+def render_progress(user_id: str) -> None:
+    from fitpilot.progress import analytics
+    from fitpilot.progress.store import get_store
+    from fitpilot.tools import exercises as exlib
+
+    st = get_store()
+    trend = analytics.e1rm_by_week(st.sets(user_id))
+    adh = analytics.adherence(st.sessions(user_id))
+    weeks = sorted(adh)
+    t = Table(title="Logged progress (best e1RM per loaded main lift, kg)", title_justify="left", header_style="bold")
+    t.add_column("")
+    for w in weeks:
+        t.add_column(f"wk {w}", justify="right")
+    for lift, by_week in trend.items():
+        t.add_row((exlib.get(lift) or {"name": lift})["name"], *[f"{by_week[w]:.1f}" if w in by_week else "-" for w in weeks])
+    t.add_row("[dim]sessions done[/]", *[f"{adh[w]:.0%}" for w in weeks])
+    console.print(t)
+
+
+def cmd_simulate(args) -> int:
+    from fitpilot.core import clock
+    from fitpilot.core.llm import get_llm
+    from fitpilot.graph import memory_checkpointer, sqlite_checkpointer
+    from fitpilot.progress.simulate import run_simulation
+    from fitpilot.progress.store import LogStore
+
+    sink = (lambda ev: None) if args.quiet else print_event
+
+    def on_event(day, ev):
+        console.rule(f"[bold]{day.isoformat()} ({clock.weekday_code(day)}) week {ev.get('week')}: {ev['type']}[/]")
+        if ev.get("text"):
+            console.print(f"[bold]User (persona):[/] {escape(ev['text'])}")
+
+    def on_answer(pending, answer):
+        if not args.quiet:
+            render_pending(pending)
+            console.print(f"[bold]You (persona):[/] {escape(str(answer))}")
+
+    llm = get_llm()
+    console.print(Panel(f"persona: {args.persona}   events: {args.events}   weeks: {args.weeks}   LLM: {llm.name}",
+                        title="FitPilot simulation", border_style="magenta"))
+    store = None if args.save else LogStore(":memory:")
+    cp = sqlite_checkpointer() if args.save else memory_checkpointer()
+    res = run_simulation(args.persona.upper(), args.events, weeks=args.weeks, checkpointer=cp, on_trace=sink,
+                         on_event=on_event, store=store, seed=args.seed, save_trace=args.save,
+                         on_answer=on_answer)
+    values = res.values
+    console.rule("[bold]Result[/]")
+    for msg in values.get("chat", []):
+        if msg.role == "assistant" and msg.agent in {"progress_analyst", "safety_reviewer", "program_designer"}:
+            console.print(f"[{AGENT_STYLE.get(msg.agent, 'white')}]{msg.agent}[/]: {escape(msg.text)}")
+    render_versions(values)
+    if res.days:
+        render_progress(res.user_id)
+    usage = llm.usage
+    console.print(f"[dim]user={res.user_id} days simulated={res.days} events={len(res.events)} "
+                  f"status={values.get('status')} stopped={res.stopped}  LLM calls={usage.calls} "
+                  f"tokens in={usage.input_tokens} out={usage.output_tokens}[/]")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -330,9 +413,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ingest", help="build the embedding index of the knowledge base")
     rag = sub.add_parser("rag-eval", help="evaluate retrieval (hit@k, MRR)")
     rag.add_argument("--k", type=int, default=5)
+    sim = sub.add_parser("simulate", help="onboard a persona, then simulate weeks of logs and scripted events")
+    sim.add_argument("persona", help="persona id, e.g. P02")
+    sim.add_argument("--events", default="E1", help="event script in eval/event_scripts (E1, E2, E3)")
+    sim.add_argument("--weeks", type=int, default=4)
+    sim.add_argument("--seed", type=int, default=42)
+    sim.add_argument("--save", action="store_true", help="keep logs, checkpoints and trace in data/ (default: in memory)")
+    sim.add_argument("--quiet", action="store_true", help="hide the live agent trace")
     args = parser.parse_args(argv)
     return {"smoke": cmd_smoke, "chat": cmd_chat, "show": cmd_show, "ingest": cmd_ingest,
-            "rag-eval": cmd_rag_eval}[args.cmd](args)
+            "rag-eval": cmd_rag_eval, "simulate": cmd_simulate}[args.cmd](args)
 
 
 if __name__ == "__main__":
