@@ -201,3 +201,9 @@ An evaluation that finds a real bug is evidence that it measures something.
 
 **Limits to admit:** synthetic users, rule-based quality (no long-term outcomes or expert raters),
 name matching for B1, auto-answered approvals, free-tier limits on real runs.
+
+**"What did the real-model pilot find?"** (good story, D55–D56) One persona on Groq before the full run found three things the offline runs could not:
+1. **The planner stopped early.** It planned only intake and screening, so the run finished with no plan. Fix: a code goal check before the graph ends; it re-plans, and code adds any missing step. Lesson: an agent needs a *termination check*. "No tasks left" is not the same as "goal met".
+2. **The provider rejected JSON.** Groq validates the schema on its side and returns a 400 error instead of a reply, so B1 crashed. Fix: retry once on that error, and give B1 a looser schema that code normalises.
+3. **B2 broke R7 (a genuine finding, kept).** Without a Safety Reviewer, the fixed workflow shipped a plan that breaks a rule. This is exactly the gap the comparison should show.
+Why pilot first: a one-persona run is cheap. Finding these bugs after 300 calls would have wasted the free-tier budget.

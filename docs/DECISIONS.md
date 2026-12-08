@@ -363,3 +363,22 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - `--repeat N` reruns each persona and mode; the summary lists any metric that changed between runs (nondeterminism).
 - Outputs: `onboarding.csv`, `scenarios.csv`, `rag.json`, `summary.md`, figures (bars with value labels, CVD-checked colours) and one trace file per run.
 - **Offline results are a harness check, not a comparison:** the scripted LLM has no judgement (the summary says so at the top).
+
+## Decisions made after the first real-model pilot (Groq, P02)
+
+### D55 — Goal check: the Planner re-plans when its tasks finish but the goal is not met
+- **Found:** with gpt-oss-20b, the Planner's first patch listed only `gather_requirements` and `screen_readiness`. Both finished, no task was left open, and the run ended without a plan (4 LLM calls, no program). The scripted offline LLM always proposed the full chain, so offline tests could not see this.
+- **We did:**
+  - Before the graph ends, `planner.goal_gaps` (code) checks the goal: a screened user with no program and no design task has a gap, and so does a user who asked about food with no nutrition plan and no nutrition task. A referred user has no gap.
+  - If there is a gap, the Planner is asked again ("goal check: all tasks are done but the goal is not met"). Any task type it still leaves out is added by code, with a validator line in the trace. The patch goes through `apply_patch`, so the invariants I0–I7 still hold (design → review → approval).
+  - A regression test scripts a planner that "forgets", and checks that the run still reaches an approved plan.
+- **Why:** the LLM plans, but code decides when the work is finished. This is the same split as the Safety Reviewer: the model proposes, deterministic checks enforce.
+
+### D56 — Provider schema rejections are retried, and the chatbot baseline's schema is looser
+- **Found:**
+  - Groq checks `json_schema` output on its side. When the model's JSON does not match (here: B1 wrote `"day": "Monday"` against an enum of `mon…sun`), it returns HTTP 400 `json_validate_failed` instead of a reply.
+  - Our retry loop only handled replies that failed *our* validation, so B1 crashed.
+- **We did:**
+  - `LLMClient.structured` treats `json_validate_failed` like an invalid reply: it counts the call and retries once, with the error in the prompt. A second rejection is raised as before.
+  - B1's schema takes a free-text day and a plain integer for sets. Code maps the day ("Monday", "Thurs." → `mon`, `thu`; otherwise the next free weekday) and clamps sets to 1–8.
+- **Why:** B1 is a baseline. A crash would score it zero for a formatting detail, which is unfair. A looser schema lets the scorer judge its plan instead of its JSON. FitPilot's own agents keep their strict schemas, because their output feeds code.
