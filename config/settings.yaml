@@ -54,3 +54,21 @@ scope:
     - epilep
     - cancer
     - chemo
+
+# Progress loop (M3). Signals are computed by code (fitpilot/progress/analytics.py).
+progress:
+  plateau_margin: 0.0     # 0 = no improvement on the previous best; 1% flagged 9% of progressing lifts in simulation (D37)
+  plateau_weeks: 2       # weeks of comparable data needed before judging a plateau
+  low_recovery_points: 15       # a day is "low" if its recovery score is 15 below the user's baseline (or < 50)
+  low_recovery_days: 3          # low days in one week that trigger the low_recovery signal
+  baseline_days: 14             # recovery baseline = mean of the user's first 14 logged days
+  adherence_threshold: 0.75     # completed / planned sessions in a week
+  weight_tolerance_kg_week: 0.3 # weekly weight change this far from the target is "off target"
+  max_kcal_change: 150          # largest single calorie adjustment (then R8/R9 still apply)
+  simulation_start: "2027-01-04"   # a Monday; simulated runs start here
+
+# Rule R10: pain reports. Mild discomfort -> the exercise is removed at once and swapped.
+# These words mean the user should see a professional instead (FitPilot pauses the plan).
+pain:
+  red_flags: [sharp, worsening, getting worse, swelling, swollen, numb, tingling, "can't bear weight",
+              "cannot bear weight", "several days", "for days", popping, gave way, locking]

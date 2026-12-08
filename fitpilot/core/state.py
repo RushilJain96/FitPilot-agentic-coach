@@ -26,7 +26,8 @@ AgentName = Literal["planner", "intake", "program_designer", "nutrition", "safet
                     "progress_analyst", "human", "user"]
 # What a citation supports. Program and nutrition plans must cite every "required" decision (rule R11).
 Decision = Literal["split", "volume", "rep_range", "effort", "progression", "deload", "energy_target",
-                   "protein_target", "rate_of_loss", "calorie_floor", "diet", "safety", "recovery", "general"]
+                   "protein_target", "rate_of_loss", "calorie_floor", "diet", "safety", "recovery", "general",
+                   "adaptation"]
 PROGRAM_DECISIONS: list[str] = ["split", "volume", "rep_range", "effort", "progression", "deload"]
 NUTRITION_DECISIONS: list[str] = ["energy_target", "protein_target"]
 
@@ -92,7 +93,8 @@ class IntakeState(BaseModel):
 
 # ---------------------------------------------------------------- planning
 TaskType = Literal["gather_requirements", "screen_readiness", "design_program", "revise_program",
-                   "plan_nutrition", "revise_nutrition", "review_plan", "approve_plan"]
+                   "plan_nutrition", "revise_nutrition", "review_plan", "approve_plan",
+                   "weekly_review", "screen_pain", "adapt_program", "adapt_nutrition"]
 TaskStatus = Literal["pending", "in_progress", "waiting_human", "done", "failed", "cancelled"]
 
 
@@ -130,7 +132,7 @@ class AgentMessage(BaseModel):
     sender: AgentName
     recipient: AgentName
     kind: Literal["user_request", "answer", "revise_request", "user_feedback", "training_load",
-                  "conflict", "adaptation_proposal", "info"]
+                  "conflict", "adaptation_proposal", "event", "info"]
     text: str = ""
     payload: dict[str, Any] | None = None
     consumed: bool = False
@@ -181,6 +183,8 @@ class WeekPlan(BaseModel):
     week: int
     focus: str
     sessions: list[Session]
+    equipment_override: list[Equipment] | None = None   # e.g. a hotel gym during a travel week
+    extra_days: list[Weekday] = Field(default_factory=list)  # days the user offered this week only
 
 
 class TrainingBlock(BaseModel):
@@ -193,6 +197,11 @@ class TrainingBlock(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     retrieved_ids: list[str] = Field(default_factory=list)   # sources actually retrieved (checked by R11)
     retrieval_error: str | None = None                       # knowledge base was down for this version
+    current_week: int = 1              # weeks before this are history: not checked, never changed
+    days_done: int = -1                # weekday index (0=mon) up to which current_week is already history
+    excluded_ids: list[str] = Field(default_factory=list)    # removed after a pain report (R10)
+    reason: str = ""                   # why this version exists (onboarding, plateau, travel, R10 ...)
+    diff: list[str] = Field(default_factory=list)            # code-computed changes vs the previous version
     created_by: str = "program_designer"
     degraded: bool = False             # True when built by the code fallback, not the LLM
 
@@ -266,7 +275,37 @@ class NutritionPlan(BaseModel):
     retrieved_ids: list[str] = Field(default_factory=list)
     retrieval_error: str | None = None
     training_days: int | None = None   # from the Designer's training_load message
+    reason: str = ""
+    diff: list[str] = Field(default_factory=list)
     degraded: bool = False
+
+
+# ---------------------------------------------------------------- progress loop (M3)
+SignalType = Literal["plateau", "low_recovery", "low_adherence", "weight_off_target", "on_track"]
+AdaptationType = Literal["continue", "change_rep_scheme", "swap_variation", "reduce_volume", "deload_forward",
+                         "shorten_sessions", "drop_session", "calorie_adjust"]
+
+
+class Signal(BaseModel):
+    type: SignalType
+    target: str | None = None          # exercise id for a plateau
+    detail: str                        # the numbers, in words
+    week: int
+
+
+class Adaptation(BaseModel):
+    """One change the Progress Analyst proposes; the policy (code) decides whether it is allowed."""
+    type: AdaptationType
+    signal: SignalType = Field(description="The detected signal this adaptation responds to")
+    target: str | None = Field(None, description="Exercise id for change_rep_scheme / swap_variation")
+    kcal_change: int | None = Field(None, description="Only for calorie_adjust: change in kcal per day")
+    evidence: str = Field(description="The numbers from progress_analytics that justify it")
+    citation: Citation | None = Field(None, description="A retrieve_knowledge source supporting the change")
+
+
+class WeeklyReview(BaseModel):
+    summary: str = Field(description="Message to the user about their week: 2-4 sentences, plain words")
+    adaptations: list[Adaptation] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- safety
@@ -319,6 +358,10 @@ class FitState(TypedDict, total=False):
     nutrition: NutritionPlan | None
     nutrition_history: list[NutritionPlan]
     approved_nutrition_version: int | None
+    event: dict | None                 # incoming progress event (weekly_checkin, missed_session, travel, pain_report)
+    plan_start: str | None             # ISO date of week 1, day 1 (set at first approval)
+    today: str | None                  # clock date of the last event
+    current_week: int
     review: SafetyReview | None
     review_count: int
     approved_version: int | None
@@ -331,4 +374,5 @@ class FitState(TypedDict, total=False):
 STATE_CLASSES = [Injury, UserProfile, ProfileExtraction, Conflict, IntakeState, Task, TaskProposal,
                  PlanPatch, AgentMessage, Pending, PlannedExercise, Session, ProgramDraft, WeekPlan,
                  TrainingBlock, Violation, SafetyReview, ReviewExplanation, ChatMsg, TraceEvent, Citation,
-                 MealItem, Meal, NutritionDraft, Targets, MacroLine, MealPlanMeal, NutritionPlan]
+                 MealItem, Meal, NutritionDraft, Targets, MacroLine, MealPlanMeal, NutritionPlan, Signal,
+                 Adaptation, WeeklyReview]
