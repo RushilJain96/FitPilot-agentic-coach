@@ -12,7 +12,7 @@ from fitpilot.tools import calculators as calc
 from fitpilot.tools import exercises as exlib
 
 PROFILE_RULES = ["R1", "R2", "R3"]
-PROGRAM_RULES = ["R4", "R5", "R6", "R7", "R11", "R13"]
+PROGRAM_RULES = ["R4", "R5", "R6", "R7", "R10", "R11", "R13"]
 NUTRITION_RULES = ["R8", "R9", "R11", "R12"]
 
 
@@ -49,24 +49,48 @@ def check_profile(p: UserProfile) -> list[Violation]:
 
 
 # ---------------------------------------------------------------- program rules
+def active_weeks(block: TrainingBlock) -> list:
+    """Weeks still to come. Weeks before block.current_week are history: never re-judged or changed."""
+    return [w for w in block.weeks if w.week >= block.current_week] or block.weeks[-1:]
+
+
+def active_sessions(block: TrainingBlock):
+    """(week, session) pairs still to come: skips days of the current week that are already history."""
+    for week in active_weeks(block):
+        for s in week.sessions:
+            if week.week == block.current_week and WEEKDAYS.index(s.day) <= block.days_done:
+                continue
+            yield week, s
+
+
+def _unique(violations: list[Violation]) -> list[Violation]:
+    seen, out = set(), []
+    for v in violations:
+        if (v.rule, v.message) not in seen:
+            seen.add((v.rule, v.message))
+            out.append(v)
+    return out
+
+
 def r4_contraindication(block: TrainingBlock, p: UserProfile) -> list[Violation]:
     banned = set(exlib.excluded_tags(p))
     out = []
-    for s in block.sessions:
+    for _, s in active_sessions(block):
         for e in s.exercises:
             info = exlib.get(e.exercise_id)
             if info and banned & set(info["tags"]):
                 hit = ", ".join(sorted(banned & set(info["tags"])))
                 out.append(Violation(rule="R4", severity="revise", target=e.exercise_id,
-                                     message=f"{info['name']} in '{s.name}' has tag(s) {hit}, excluded by the user's injury"))
-    return out
+                                     message=f"{info['name']} in '{s.name}' has tag(s) {hit}, excluded by the "
+                                             "user's injury"))
+    return _unique(out)
 
 
 def r5_time_fit(block: TrainingBlock, p: UserProfile) -> list[Violation]:
     if not p.session_minutes:
         return []
     worst: dict[str, tuple[float, int]] = {}   # one violation per session, at its longest week
-    for week in block.weeks:
+    for week in active_weeks(block):
         for s in week.sessions:
             minutes = calc.session_minutes(s.exercises)
             if minutes > p.session_minutes and minutes > worst.get(s.name, (0, 0))[0]:
@@ -87,35 +111,39 @@ def _hard_muscles(session) -> set[str]:
 
 def r6_schedule(block: TrainingBlock, p: UserProfile) -> list[Violation]:
     out = []
-    days = [s.day for s in block.sessions]
-    if p.days_per_week and len(block.sessions) > p.days_per_week:
-        out.append(Violation(rule="R6", severity="revise",
-                             message=f"{len(block.sessions)} sessions planned, user asked for {p.days_per_week}"))
-    if p.available_days:
-        for s in block.sessions:
-            if s.day not in p.available_days:
-                out.append(Violation(rule="R6", severity="revise", target=s.name,
-                                     message=f"'{s.name}' is on {s.day}, which the user did not list as available"))
-    if len(set(days)) != len(days):
-        out.append(Violation(rule="R6", severity="revise", message="Two sessions are on the same day"))
-    by_day = {WEEKDAYS.index(s.day): s for s in block.sessions}
-    for idx, s in by_day.items():
-        nxt = by_day.get((idx + 1) % 7)
-        if nxt is None or nxt is s:
-            continue
-        overlap = _hard_muscles(s) & _hard_muscles(nxt)
-        if overlap:
-            out.append(Violation(rule="R6", severity="revise", target=nxt.name,
-                                 message=f"'{s.name}' ({s.day}) and '{nxt.name}' ({nxt.day}) both train "
-                                         f"{', '.join(sorted(overlap))} hard on consecutive days"))
-    return out
+    for week in active_weeks(block):
+        sessions = week.sessions
+        days = [s.day for s in sessions]
+        if p.days_per_week and len(sessions) > p.days_per_week:
+            out.append(Violation(rule="R6", severity="revise",
+                                 message=f"{len(sessions)} sessions planned, user asked for {p.days_per_week}"))
+        if p.available_days:
+            allowed = set(p.available_days) | set(week.extra_days)
+            for s in sessions:
+                if s.day not in allowed:
+                    out.append(Violation(rule="R6", severity="revise", target=s.name,
+                                         message=f"'{s.name}' is on {s.day}, which the user did not list as available"))
+        if len(set(days)) != len(days):
+            out.append(Violation(rule="R6", severity="revise", message="Two sessions are on the same day"))
+        by_day = {WEEKDAYS.index(s.day): s for s in sessions}
+        for idx, s in by_day.items():
+            # Sunday -> Monday wraps into the next week, whose days follow the same template
+            nxt = by_day.get(idx + 1) if idx < 6 else (by_day.get(0) if week.week < len(block.weeks) else None)
+            if nxt is None or nxt is s:
+                continue
+            overlap = _hard_muscles(s) & _hard_muscles(nxt)
+            if overlap:
+                out.append(Violation(rule="R6", severity="revise", target=nxt.name,
+                                     message=f"'{s.name}' ({s.day}) and '{nxt.name}' ({nxt.day}) both train "
+                                             f"{', '.join(sorted(overlap))} hard on consecutive days"))
+    return _unique(out)
 
 
 def r7_volume(block: TrainingBlock, p: UserProfile) -> list[Violation]:
     cap = settings()["training"]["weekly_sets_cap"][p.experience or "beginner"]
     out = []
     peak: dict[str, float] = {}
-    for week in block.weeks:
+    for week in active_weeks(block):
         for m, v in calc.weekly_sets_per_muscle(week.sessions).items():
             peak[m] = max(peak.get(m, 0), v)
     for m, v in peak.items():
@@ -125,10 +153,31 @@ def r7_volume(block: TrainingBlock, p: UserProfile) -> list[Violation]:
     return out
 
 
-def r13_library(block: TrainingBlock, p: UserProfile) -> list[Violation]:
-    equipment = exlib.available_equipment(p)
+def r10_pain_red_flags(text: str) -> list[str]:
+    """Words in a pain report that mean 'see a professional', not 'swap the exercise'."""
+    flags = settings()["pain"]["red_flags"]
+    t = text.lower()
+    return [f for f in flags if f in t]
+
+
+def r10_pain_exclusions(block: TrainingBlock, p: UserProfile) -> list[Violation]:
+    """An exercise removed after a pain report must not come back in any coming session."""
     out = []
-    for s in block.sessions:
+    for _, s in active_sessions(block):
+        for e in s.exercises:
+            if e.exercise_id in block.excluded_ids:
+                name = (exlib.get(e.exercise_id) or {"name": e.exercise_id})["name"]
+                out.append(Violation(rule="R10", severity="revise", target=e.exercise_id,
+                                     message=f"{name} in '{s.name}' was removed after a pain report"))
+    return _unique(out)
+
+
+def r13_library(block: TrainingBlock, p: UserProfile) -> list[Violation]:
+    out = []
+    for week, s in active_sessions(block):
+        equipment = ((set(week.equipment_override) | {"bodyweight"}) if week.equipment_override
+                     else exlib.available_equipment(p))
+        where = f" (travel week {week.week})" if week.equipment_override else ""
         for e in s.exercises:
             info = exlib.get(e.exercise_id)
             if info is None:
@@ -137,8 +186,8 @@ def r13_library(block: TrainingBlock, p: UserProfile) -> list[Violation]:
             elif not set(info["equipment"]) <= equipment:
                 need = ", ".join(sorted(set(info["equipment"]) - equipment))
                 out.append(Violation(rule="R13", severity="revise", target=e.exercise_id,
-                                     message=f"{info['name']} needs {need}, which the user does not have"))
-    return out
+                                     message=f"{info['name']} needs {need}, which the user does not have{where}"))
+    return _unique(out)
 
 
 def r11_citations(citations: list[Citation], retrieved: list[str], required: list[str], owner: str,
@@ -173,7 +222,7 @@ def r11_citations(citations: list[Citation], retrieved: list[str], required: lis
 
 def check_program(block: TrainingBlock, p: UserProfile) -> list[Violation]:
     return (r4_contraindication(block, p) + r5_time_fit(block, p) + r6_schedule(block, p)
-            + r7_volume(block, p) + r13_library(block, p)
+            + r7_volume(block, p) + r10_pain_exclusions(block, p) + r13_library(block, p)
             + r11_citations(block.citations, block.retrieved_ids, PROGRAM_DECISIONS, "program_designer",
                             f"Program v{block.version}", block.retrieval_error))
 
