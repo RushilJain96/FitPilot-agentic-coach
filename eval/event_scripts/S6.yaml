@@ -1,0 +1,6 @@
+id: S6
+persona: P04
+description: Changing requirements. A travel week (week 3) with a hotel gym of dumbbells and bands only; the normal plan resumes in week 4.
+adherence: 1.0
+events:
+  - {type: travel, week: 3, equipment: [dumbbell, bands], text: "I'm in a hotel next week, it only has dumbbells and bands."}

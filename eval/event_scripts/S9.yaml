@@ -1,0 +1,7 @@
+id: S9
+persona: P02
+description: Conflicting information. Logs show poor sleep in week 2, but the user's check-in says they sleep great and asks for more sets.
+adherence: 1.0
+events:
+  - {type: sleep_drop, week: 2, hours: 5.0}
+  - {type: checkin_note, week: 2, text: "Sleeping great and feeling strong, can we add more sets next week?"}

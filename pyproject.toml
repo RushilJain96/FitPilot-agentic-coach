@@ -17,6 +17,7 @@ dependencies = [
     "chromadb>=1.5.9",
     "streamlit>=1.68.0",
     "plotly>=7.2.0",
+    "matplotlib>=3.11.2",
 ]
 
 [dependency-groups]
@@ -34,5 +35,5 @@ packages = ["fitpilot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+pythonpath = ["tests", "."]
 addopts = "-q"

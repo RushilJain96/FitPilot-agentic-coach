@@ -1,0 +1,6 @@
+id: S4
+persona: P04
+description: Plateau. The barbell squat estimate stops improving (and slips slightly) from week 2 (two flat weeks by the week-3 check-in).
+adherence: 1.0
+events:
+  - {type: stall, pattern: squat, from_week: 2, drop: 0.02}

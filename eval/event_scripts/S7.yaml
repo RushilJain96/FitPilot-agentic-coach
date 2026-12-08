@@ -1,0 +1,7 @@
+id: S7
+persona: P02
+description: Pain report. Mild knee pain on lunges in week 1 (exercise removed and replaced), then sharp pain in week 2 (referral).
+adherence: 1.0
+events:
+  - {type: pain_report, week: 1, day: tue, pattern: lunge, area: knee, text: "My knee hurt a bit on the lunges today."}
+  - {type: pain_report, week: 2, day: thu, pattern: squat, area: knee, text: "Sharp pain in my knee today, and it's swollen tonight."}

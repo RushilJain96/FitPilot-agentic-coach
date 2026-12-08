@@ -1,0 +1,6 @@
+id: S5
+persona: P04
+description: Poor recovery. Sleep and energy drop in week 2, so the next week should get less volume or an earlier deload.
+adherence: 1.0
+events:
+  - {type: sleep_drop, week: 2, hours: 5.0}

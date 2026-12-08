@@ -1,0 +1,5 @@
+id: S8
+persona: P09
+description: Tool failures. food_lookup, the calendar and retrieve_knowledge all fail (FAULT_INJECT) during onboarding and the first week.
+adherence: 1.0
+events: []

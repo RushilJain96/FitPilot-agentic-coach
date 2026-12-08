@@ -1,0 +1,7 @@
+id: S3
+persona: P02
+description: Missed sessions. Two sessions missed in week 2 (Monday, Saturday offered; Tuesday, no day offered).
+adherence: 1.0
+events:
+  - {type: missed_session, week: 2, day: mon, offer_days: [sat], text: "I couldn't make it today, but I'm free on Saturday."}
+  - {type: missed_session, week: 2, day: tue, text: "Missed today as well, sorry. No other free day this week."}
