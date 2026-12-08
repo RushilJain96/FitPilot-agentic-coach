@@ -35,6 +35,7 @@ class MockCalendar:
         path = path or os.getenv("FITPILOT_CALENDAR_DB") or DATA_DIR / "calendar.db"
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.path = str(path)
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
