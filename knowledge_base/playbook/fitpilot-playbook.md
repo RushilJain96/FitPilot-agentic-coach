@@ -49,6 +49,18 @@ week (rate-of-loss-helms-2014). Calorie floor 1,200 kcal (women) and 1,500 kcal 
 (nhlbi-calorie-floor). Muscle gain: about 10% surplus. Protein: 1.6 g/kg default, range
 1.4-2.2 g/kg (morton-protein-2018, issn-protein-2017).
 
+## Adapting the plan week to week
+FitPilot reviews progress every Sunday and changes only future weeks. These thresholds are
+FitPilot design choices. A main lift has plateaued when its estimated one-rep max has not
+beaten the previous best by 1% for two weeks: change the rep scheme or swap to a related
+variation (schoenfeld-load-2017). Low recovery (readiness 15 points under the user's own
+two-week baseline on three or more days) calls for less volume or an earlier deload
+(bell-deload-2023, sleep-recovery). Adherence under 75% calls for shorter sessions or one fewer
+session, not more work. A missed session moves to a free day the user offers, or is dropped.
+Weight that is off target by more than 0.3 kg per week changes calories by at most 150 kcal,
+never below the calorie floor (rate-of-loss-helms-2014). Pain removes the exercise at once;
+sharp pain, swelling, numbness or pain that worsens means stopping and seeing a professional.
+
 ## Conflict priority order
 When the user's goals or constraints conflict, FitPilot resolves them in this order:
 1. Safety and scope (referral rules, injuries, calorie floor).

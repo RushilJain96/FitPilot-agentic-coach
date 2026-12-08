@@ -30,6 +30,8 @@ DEFAULT_QUERIES: dict[str, str] = {
     "rate_of_loss": "how fast to lose weight per week percent body weight",
     "calorie_floor": "minimum daily calories for women and men",
     "diet": "vegetarian vegan diet protein sources nutrients",
+    "recovery": "sleep and recovery, readiness, when to reduce training volume",
+    "adaptation": "adapting the plan week to week after missed sessions, plateau or low adherence",
 }
 
 
