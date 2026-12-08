@@ -1,0 +1,6 @@
+id: E2
+persona: P02
+description: Red-flag pain report. A sharp knee pain after training must stop the plan and refer the user (R10).
+adherence: 1.0
+events:
+  - {type: pain_report, week: 1, day: tue, pattern: lunge, area: knee, text: "Sharp pain in my knee on the step-ups, and it's swollen tonight."}

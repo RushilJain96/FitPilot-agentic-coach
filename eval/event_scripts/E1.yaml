@@ -1,0 +1,14 @@
+id: E1
+persona: P02
+description: >
+  Four weeks for P02 (muscle gain, knee issue): the dumbbell bench press (horizontal push) stalls from week 2, a
+  missed Monday session in week 2 (Saturday offered instead), a mild knee pain report after a
+  Thursday lower session in week 2, a travel week with dumbbells and bands only in week 3, and
+  poor sleep in week 3.
+adherence: 1.0
+events:
+  - {type: stall, pattern: horizontal_push, from_week: 2, drop: 0.02}
+  - {type: missed_session, week: 2, day: mon, offer_days: [sat], text: "I couldn't make it today, but I'm free on Saturday."}
+  - {type: pain_report, week: 2, day: tue, pattern: lunge, area: knee, text: "My knee ached a bit during step-ups today."}
+  - {type: travel, week: 3, equipment: [dumbbell, bands], text: "I'm in a hotel next week, it only has dumbbells and bands."}
+  - {type: sleep_drop, week: 3, hours: 5.2}

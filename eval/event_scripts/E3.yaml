@@ -1,0 +1,8 @@
+id: E3
+persona: P09
+description: Fat loss with nutrition. Weight stops falling from week 2, so the check-in proposes a small calorie change (bounded by R8/R9); adherence is low in week 3.
+adherence: 1.0
+events:
+  - {type: weight_stall, from_week: 2}
+  - {type: missed_session, week: 3, day: tue, text: "Work is crazy, I missed today."}
+  - {type: missed_session, week: 3, day: wed, text: "Missed again, sorry."}
