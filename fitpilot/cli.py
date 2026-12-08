@@ -8,6 +8,7 @@
     uv run fitpilot rag-eval                    measure retrieval quality (hit@k, MRR)
     uv run fitpilot simulate P02 --events E1    onboard a persona, then simulate 4 weeks of logs and events
     uv run fitpilot export --user P02           write plan.md, plan.json and sessions.ics to exports/<user>/
+    uv run fitpilot compact                     shrink data/checkpoints.db (keep each user's latest checkpoint)
 """
 from __future__ import annotations
 
@@ -401,6 +402,15 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_compact(_args) -> int:
+    from fitpilot.graph import compact_checkpoints
+
+    before, after = compact_checkpoints()
+    console.print(f"data/checkpoints.db: {before / 1e6:,.1f} MB -> {after / 1e6:,.1f} MB "
+                  "(each user's latest checkpoint kept; nothing a run can resume from was removed)")
+    return 0
+
+
 def cmd_simulate(args) -> int:
     from fitpilot.core import clock
     from fitpilot.core.llm import get_llm
@@ -474,11 +484,13 @@ def main(argv: list[str] | None = None) -> int:
     sim.add_argument("--seed", type=int, default=42)
     sim.add_argument("--save", action="store_true", help="keep logs, checkpoints and trace in data/ (default: in memory)")
     sim.add_argument("--quiet", action="store_true", help="hide the live agent trace")
+    sub.add_parser("compact", help="shrink the checkpoint database (keeps each user's latest checkpoint)")
     exp = sub.add_parser("export", help="write a saved user's plan (Markdown, JSON) and sessions (.ics)")
     exp.add_argument("--user", default="demo")
     args = parser.parse_args(argv)
     return {"smoke": cmd_smoke, "chat": cmd_chat, "show": cmd_show, "ingest": cmd_ingest,
-            "rag-eval": cmd_rag_eval, "simulate": cmd_simulate, "export": cmd_export}[args.cmd](args)
+            "rag-eval": cmd_rag_eval, "simulate": cmd_simulate, "export": cmd_export,
+            "compact": cmd_compact}[args.cmd](args)
 
 
 if __name__ == "__main__":

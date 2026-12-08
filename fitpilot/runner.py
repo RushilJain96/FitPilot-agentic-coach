@@ -68,7 +68,9 @@ class Runner:
         return self._run(Command(resume=answer))
 
     def _run(self, inp) -> dict | None:
-        for update in self.graph.stream(inp, self.config, stream_mode="updates"):
+        # durability="exit": save one checkpoint when the run pauses (interrupt) or ends, not after every
+        # node; a crash mid-run leaves the previous checkpoint intact, so a run is all-or-nothing (D46)
+        for update in self.graph.stream(inp, self.config, stream_mode="updates", durability="exit"):
             for node, delta in update.items():
                 if node.startswith("__") or not delta:
                     continue
@@ -77,7 +79,15 @@ class Runner:
                     self.on_event(ev)
                 if self.trace_path and events:
                     append_jsonl(self.trace_path, events)
+        self._prune()
         return self.pending()
+
+    def _prune(self) -> None:
+        """Older checkpoints are never read again: keep only the latest one for this user."""
+        try:
+            self.checkpointer.prune([self.user_id])
+        except (AttributeError, NotImplementedError):
+            pass
 
     def drive(self, first_text: str, answer_fn: Callable[[dict], object], max_turns: int = 30) -> dict | None:
         """Run to completion, answering every interrupt with ``answer_fn`` (persona mode, tests)."""
