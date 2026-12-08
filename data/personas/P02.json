@@ -42,5 +42,27 @@
       "decision": "approve",
       "comment": ""
     }
+  ],
+  "calendar_busy": [
+    {
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri"
+      ],
+      "start": "09:00",
+      "end": "17:30",
+      "title": "Work"
+    },
+    {
+      "days": [
+        "tue"
+      ],
+      "start": "17:45",
+      "end": "19:30",
+      "title": "Spanish class"
+    }
   ]
 }

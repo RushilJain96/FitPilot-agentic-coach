@@ -52,6 +52,9 @@ class PersonaUser:
         }.get(f)
 
     def answer(self, pending: dict):
+        if pending["kind"] == "approval" and "calendar" in pending.get("topics", []):
+            answers = self.persona.setdefault("calendar_answers", [])
+            return answers.pop(0) if answers else {"decision": "approve", "comment": ""}
         if pending["kind"] == "approval":
             return self.approvals.pop(0) if self.approvals else {"decision": "approve", "comment": ""}
         topics = pending.get("topics", [])

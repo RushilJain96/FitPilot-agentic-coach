@@ -12,11 +12,13 @@ from datetime import date, timedelta
 from typing import Callable
 
 from fitpilot.core import clock
+from fitpilot.core.config import reset_faults
 from fitpilot.core.config import settings
 from fitpilot.progress.simulator import LogSimulator, load_script
 from fitpilot.progress.store import LogStore, get_store, set_store
 from fitpilot.runner import Runner
 from fitpilot.sim.persona_user import PersonaUser, load_persona
+from fitpilot.tools import calendar as cal
 
 
 @dataclass
@@ -35,8 +37,10 @@ class SimResult:
 def run_simulation(persona_id: str, script: str | dict | None = None, weeks: int = 4, user_id: str | None = None,
                    checkpointer=None, on_trace=None, on_event: Callable[[date, dict], None] | None = None,
                    store: LogStore | None = None, seed: int = 42, save_trace: bool = True,
-                   on_answer: Callable[[dict, object], None] | None = None) -> SimResult:
-    persona = PersonaUser(load_persona(persona_id))
+                   on_answer: Callable[[dict, object], None] | None = None,
+                   calendar: cal.MockCalendar | None = None) -> SimResult:
+    data = load_persona(persona_id)
+    persona = PersonaUser(data)
 
     def answer(pending: dict):
         a = persona.answer(pending)
@@ -51,6 +55,11 @@ def run_simulation(persona_id: str, script: str | dict | None = None, weeks: int
     store = get_store()
     store.clear(user_id)
     clock.set_today(settings()["progress"]["simulation_start"])
+    reset_faults()
+    if calendar is not None:
+        cal.set_calendar(calendar)
+    cal.get_calendar().clear(user_id)
+    cal.seed_busy(cal.get_calendar(), user_id, data.get("calendar_busy"), clock.today(), 7 * (weeks + 2))
     runner = Runner(user_id, checkpointer, on_trace, save_trace=save_trace)
     runner.reset()
     result = SimResult(runner, user_id)

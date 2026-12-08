@@ -7,6 +7,7 @@
     uv run fitpilot ingest                      build the embedding index of knowledge_base/ (optional)
     uv run fitpilot rag-eval                    measure retrieval quality (hit@k, MRR)
     uv run fitpilot simulate P02 --events E1    onboard a persona, then simulate 4 weeks of logs and events
+    uv run fitpilot export --user P02           write plan.md, plan.json and sessions.ics to exports/<user>/
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ from fitpilot.core.trace import TraceEvent
 
 console = Console()
 AGENT_STYLE = {"planner": "magenta", "intake": "cyan", "program_designer": "green", "safety_reviewer": "red",
-               "human": "yellow", "nutrition": "blue", "progress_analyst": "bright_blue"}
+               "human": "yellow", "nutrition": "blue", "progress_analyst": "bright_blue",
+               "scheduler": "bright_magenta"}
 KIND_LABEL = {"plan": "PLAN ", "route": "ROUTE", "tool": "TOOL ", "llm": "LLM  ", "message": "MSG  ",
               "decision": "DECIDE", "human": "HUMAN", "validator": "CHECK", "error": "ERROR", "info": "info "}
 
@@ -137,6 +139,16 @@ def render_pending(p: dict) -> None:
 def ask_human(p: dict, values: dict):
     if p["kind"] == "question":
         return console.input("[bold]You:[/] ").strip() or "I'm not sure"
+    if "calendar" in p.get("topics", []):
+        while True:
+            choice = console.input("[bold]Write these to your calendar: approve (a), other times (e) or "
+                                   "keep my calendar out of it (r)?[/] ").strip().lower()
+            if choice in {"a", "approve"}:
+                return {"decision": "approve", "comment": ""}
+            if choice in {"e", "edit"}:
+                return {"decision": "edit", "comment": console.input("When suits you (e.g. 'mornings at 7:00')? ")}
+            if choice in {"r", "reject"}:
+                return {"decision": "reject", "comment": ""}
     render_plan(values)
     while True:
         choice = console.input("[bold]Approve (a), edit (e) or reject (r)?[/] ").strip().lower()
@@ -229,7 +241,7 @@ def cmd_chat(args) -> int:
                 return 1
             render_pending(pending)
             if persona:
-                if pending["kind"] == "approval":
+                if pending["kind"] == "approval" and "calendar" not in pending.get("topics", []):
                     render_program(runner.values)
                 answer = persona.answer(pending)
                 console.print(f"[bold]You (persona):[/] {escape(str(answer))}")
@@ -354,12 +366,48 @@ def render_progress(user_id: str) -> None:
     console.print(t)
 
 
+def render_calendar(user_id: str, values: dict) -> None:
+    from datetime import datetime
+
+    from fitpilot.tools.calendar import get_calendar
+
+    events = get_calendar().events(user_id, kind="session")
+    if not events:
+        sync = "off (the user said no)" if values.get("calendar_sync") is False else "no sessions written"
+        console.print(f"[dim]Calendar: {sync}.[/]")
+        return
+    t = Table(title=f"Calendar (mock): {len(events)} sessions, matches plan v{values.get('calendar_version')}",
+              title_justify="left", header_style="bold")
+    for col in ("When", "Session"):
+        t.add_column(col)
+    for e in events[:8]:
+        t.add_row(datetime.fromisoformat(e["start"]).strftime("%a %d %b %H:%M") + f"-{e['end'][-5:]}", e["title"])
+    if len(events) > 8:
+        t.add_row("...", f"{len(events) - 8} more")
+    console.print(t)
+
+
+def cmd_export(args) -> int:
+    from fitpilot import exports
+    from fitpilot.graph import sqlite_checkpointer
+    from fitpilot.runner import Runner
+
+    values = Runner(args.user, sqlite_checkpointer(), save_trace=False).values
+    if not values or not values.get("program"):
+        console.print(f"No plan saved for user '{args.user}'.")
+        return 1
+    for kind, path in exports.export_all(args.user, values).items():
+        console.print(f"exported {kind}: {path}")
+    return 0
+
+
 def cmd_simulate(args) -> int:
     from fitpilot.core import clock
     from fitpilot.core.llm import get_llm
     from fitpilot.graph import memory_checkpointer, sqlite_checkpointer
     from fitpilot.progress.simulate import run_simulation
     from fitpilot.progress.store import LogStore
+    from fitpilot.tools.calendar import MockCalendar
 
     sink = (lambda ev: None) if args.quiet else print_event
 
@@ -377,10 +425,11 @@ def cmd_simulate(args) -> int:
     console.print(Panel(f"persona: {args.persona}   events: {args.events}   weeks: {args.weeks}   LLM: {llm.name}",
                         title="FitPilot simulation", border_style="magenta"))
     store = None if args.save else LogStore(":memory:")
+    calendar = None if args.save else MockCalendar(":memory:")
     cp = sqlite_checkpointer() if args.save else memory_checkpointer()
     res = run_simulation(args.persona.upper(), args.events, weeks=args.weeks, checkpointer=cp, on_trace=sink,
                          on_event=on_event, store=store, seed=args.seed, save_trace=args.save,
-                         on_answer=on_answer)
+                         on_answer=on_answer, calendar=calendar)
     values = res.values
     console.rule("[bold]Result[/]")
     for msg in values.get("chat", []):
@@ -389,6 +438,11 @@ def cmd_simulate(args) -> int:
     render_versions(values)
     if res.days:
         render_progress(res.user_id)
+    render_calendar(res.user_id, values)
+    if args.save:
+        from fitpilot import exports
+        for kind, path in exports.export_all(res.user_id, values).items():
+            console.print(f"exported {kind}: {path}")
     usage = llm.usage
     console.print(f"[dim]user={res.user_id} days simulated={res.days} events={len(res.events)} "
                   f"status={values.get('status')} stopped={res.stopped}  LLM calls={usage.calls} "
@@ -420,9 +474,11 @@ def main(argv: list[str] | None = None) -> int:
     sim.add_argument("--seed", type=int, default=42)
     sim.add_argument("--save", action="store_true", help="keep logs, checkpoints and trace in data/ (default: in memory)")
     sim.add_argument("--quiet", action="store_true", help="hide the live agent trace")
+    exp = sub.add_parser("export", help="write a saved user's plan (Markdown, JSON) and sessions (.ics)")
+    exp.add_argument("--user", default="demo")
     args = parser.parse_args(argv)
     return {"smoke": cmd_smoke, "chat": cmd_chat, "show": cmd_show, "ingest": cmd_ingest,
-            "rag-eval": cmd_rag_eval, "simulate": cmd_simulate}[args.cmd](args)
+            "rag-eval": cmd_rag_eval, "simulate": cmd_simulate, "export": cmd_export}[args.cmd](args)
 
 
 if __name__ == "__main__":
