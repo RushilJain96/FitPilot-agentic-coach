@@ -170,7 +170,9 @@ def planner_node(state: FitState) -> dict:
             T("route", "asking the user how to resolve a conflict -> human")
             return {**out, "chat": chat, "trace": T.events}
         patch = _llm_patch(state, T, f"user feedback ({(msg.payload or {}).get('decision', msg.kind)})",
-                           msg.text, tasks)
+                           msg.text, tasks,
+                           fallback=tg.default_feedback_patch(msg.text, state.get("program") is not None,
+                                                              state.get("nutrition") is not None))
         out["review_count"] = 0   # new direction from the user: the designer gets fresh revision attempts
         tasks, inbox = _apply(tasks, patch, inbox, T, msg.text, "feedback", chat)
 

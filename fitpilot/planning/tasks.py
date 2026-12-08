@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from fitpilot.core.state import PlanPatch, Task
 
 AVAILABLE_AGENTS = {"intake", "program_designer", "nutrition", "safety_reviewer", "human", "planner",
-                    "progress_analyst"}
+                    "progress_analyst", "scheduler"}
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,12 @@ CATALOG: dict[str, TaskSpec] = {
     "review_plan": TaskSpec("safety_reviewer", 70, "Run safety rules on the newest plan artefacts"),
     "approve_plan": TaskSpec("human", 60, "Show the reviewed plan to the user for approve / edit / reject",
                              requires=("review_plan",)),
+    "schedule_sessions": TaskSpec("scheduler", 55, "Propose calendar times for the approved plan's coming sessions "
+                                                   "(free slots around busy time; code, no LLM)"),
+    "approve_calendar": TaskSpec("human", 54, "Show the proposed calendar changes for approve / edit / reject",
+                                 requires=("schedule_sessions",)),
+    "write_calendar": TaskSpec("scheduler", 53, "Write the approved changes to the calendar (retry, else .ics file)",
+                               requires=("approve_calendar",)),
 }
 
 OPEN = {"pending", "in_progress", "waiting_human"}
@@ -142,6 +148,31 @@ def _enforce_invariants(res: PatchResult, triggered_by: str) -> None:
         for t in res.added:
             if t is not gather and gather.id not in t.depends_on:
                 t.depends_on.append(gather.id)
+
+    # I7: a calendar write needs the user's approval of *these* changes: every schedule_sessions,
+    # approve_calendar and write_calendar in a patch get a fresh gate and write, never an old approval
+    sched = next((t for t in res.added if t.type == "schedule_sessions"), None)
+    if sched is None and any(t.type in {"approve_calendar", "write_calendar"} for t in res.added):
+        sched = _add(tasks, "schedule_sessions", "calendar changes must be proposed before approval", triggered_by, [])
+        res.added.insert(0, sched)
+        res.notes.append(f"inserted {sched.id}: calendar changes are proposed first")
+    if sched is not None:
+        open_approval = _latest(tasks, "approve_plan", OPEN)
+        if open_approval is not None and open_approval.id not in sched.depends_on:
+            sched.depends_on.append(open_approval.id)     # schedule the plan the user approves, not a draft
+        gate = next((t for t in res.added if t.type == "approve_calendar"), None)
+        if gate is None:
+            gate = _add(tasks, "approve_calendar", "the user approves calendar changes before any write",
+                        triggered_by, [sched.id])
+            res.added.append(gate)
+            res.notes.append(f"inserted {gate.id}: calendar writes need the user's approval")
+        write = next((t for t in res.added if t.type == "write_calendar"), None)
+        if write is None:
+            write = _add(tasks, "write_calendar", "write the approved calendar changes", triggered_by, [gate.id])
+            res.added.append(write)
+            res.notes.append(f"inserted {write.id}: runs only after {gate.id}")
+        for a, b in ((gate, sched), (write, gate)):
+            a.depends_on = [d for d in a.depends_on if not d.startswith(b.type)] + [b.id]
 
     for task in list(res.added):
         spec = CATALOG[task.type]
@@ -255,6 +286,24 @@ def default_onboarding_patch(goal: str) -> PlanPatch:
              TaskProposal(type="review_plan", reason="safety review", after=["design_program"]),
              TaskProposal(type="approve_plan", reason="user approval", after=["review_plan"])],
         rationale="Default onboarding plan (planner LLM unavailable).")
+
+
+NUTRITION_WORDS = ("diet", "meal", "food", "calorie", "kcal", "protein", "eat", "grocery", "breakfast", "lunch",
+                   "dinner", "snack", "vegetarian", "vegan")
+
+
+def default_feedback_patch(text: str, has_program: bool, has_nutrition: bool) -> PlanPatch:
+    """Fallback when the Planner LLM is down and the user asked for changes: revise what they talked about."""
+    from fitpilot.core.state import TaskProposal
+
+    about_food = any(w in text.lower() for w in NUTRITION_WORDS)
+    add = []
+    if has_nutrition and about_food:
+        add.append(TaskProposal(type="revise_nutrition", reason="user feedback about food (fallback routing)"))
+    if has_program and (not about_food or not has_nutrition):
+        add.append(TaskProposal(type="revise_program", reason="user feedback about training (fallback routing)"))
+    return PlanPatch(goal_summary="", add=add,
+                     rationale="Fallback plan (planner LLM unavailable): revise the plan the feedback is about.")
 
 
 def set_status(tasks: list[Task], task_id: str, status: str, note: str = "") -> list[Task]:

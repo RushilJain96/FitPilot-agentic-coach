@@ -15,6 +15,9 @@ How to plan:
   `revise_nutrition` (food) and explain the change in the reason. If they want to start over,
   include `design_program`.
 - If a message needs no work (thanks, small talk), return no tasks and say so in the rationale.
+- If the user asks to put the sessions in their calendar, or to move them to other times, add
+  `schedule_sessions`. Never add `write_calendar` yourself: code adds the user's approval
+  (`approve_calendar`) and the write after it. A newly approved plan is scheduled automatically.
 - Code will add any safety review, readiness screen or approval step that is required. You do not
   need to remember them, but you may include them.
 

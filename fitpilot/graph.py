@@ -1,6 +1,7 @@
 """LangGraph wiring: a supervisor (Planner) with specialist nodes that always return to it.
 
-    START -> planner -> {intake | program_designer | nutrition | safety_reviewer | progress_analyst | human | END}
+    START -> planner -> {intake | program_designer | nutrition | safety_reviewer | progress_analyst | scheduler
+                         | human | END}
     every specialist -> planner
 
 The order in which specialists run is NOT encoded in edges: it comes from the task graph the
@@ -23,11 +24,13 @@ from fitpilot.agents.intake import intake_node
 from fitpilot.agents.nutrition import nutrition_node
 from fitpilot.agents.planner import planner_node
 from fitpilot.agents.reviewer import reviewer_node
+from fitpilot.agents.scheduler import scheduler_node
 from fitpilot.core.config import DATA_DIR
 from fitpilot.core.state import STATE_CLASSES, FitState
 
 NODES = {"intake": intake_node, "program_designer": designer_node, "nutrition": nutrition_node,
-         "safety_reviewer": reviewer_node, "progress_analyst": analyst_node, "human": human_node}
+         "safety_reviewer": reviewer_node, "progress_analyst": analyst_node, "scheduler": scheduler_node,
+         "human": human_node}
 
 
 def serializer() -> JsonPlusSerializer:
