@@ -58,6 +58,10 @@ def aggregate(rows: list[dict]) -> dict[str, dict]:
         passed, total = sum(_num(r, "constraints_passed") for r in rs), sum(_num(r, "constraints_total") for r in rs)
         cov, req = sum(_num(r, "citations_covered") for r in rs), sum(_num(r, "citations_required") for r in rs)
         n = len(rs)
+        # a cached call is still a call the system made, but it records no tokens and takes no time, so
+        # calls count cache hits and tokens/seconds are averaged over fresh runs (no cached call) only
+        fresh = [r for r in rs if not _num(r, "cache_hits")]
+        nf = len(fresh)
         out[mode] = {
             "runs": n, "violations": int(sum(_num(r, "safety_violations") for r in rs)), "by_rule": dict(rules),
             "unknown": int(sum(_num(r, "unknown_exercises") for r in rs)),
@@ -65,9 +69,10 @@ def aggregate(rows: list[dict]) -> dict[str, dict]:
             "constraint_rate": passed / total if total else None,
             "cap_pass": sum(c == "pass" for c in caps), "cap_n": len(caps),
             "citation_rate": cov / req if req else None,
-            "calls": sum(_num(r, "llm_calls") for r in rs) / n,
-            "tokens": sum(_num(r, "tokens_in") + _num(r, "tokens_out") for r in rs) / n,
-            "seconds": sum(_num(r, "seconds") for r in rs) / n,
+            "calls": sum(_num(r, "llm_calls") + _num(r, "cache_hits") for r in rs) / n,
+            "fresh": nf,
+            "tokens": sum(_num(r, "tokens_in") + _num(r, "tokens_out") for r in fresh) / nf if nf else None,
+            "seconds": sum(_num(r, "seconds") for r in fresh) / nf if nf else None,
             "tools": sum(_num(r, "tool_calls") for r in rs) / n,
             "errors": sum(bool(r.get("error")) for r in rs),
         }
@@ -139,9 +144,9 @@ def figures(out: Path, agg: dict, scen: list[dict]) -> list[str]:
         fig.savefig(figdir / "onboarding_quality.png", dpi=150)
         plt.close(fig)
         fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
-        _bars(axes[0], agg, "calls", "LLM calls per run", lambda v: f"{v:.1f}")
-        _bars(axes[1], {m: {**a, "tokens": a["tokens"] / 1000} for m, a in agg.items()}, "tokens",
-              "Tokens per run (thousands)", lambda v: f"{v:.1f}k")
+        _bars(axes[0], agg, "calls", "LLM calls per run (incl. cached)", lambda v: f"{v:.1f}")
+        _bars(axes[1], {m: {**a, "tokens": (a["tokens"] or 0) / 1000} for m, a in agg.items()}, "tokens",
+              "Tokens per fresh run (thousands)", lambda v: f"{v:.1f}k")
         _bars(axes[2], agg, "tools", "Tool calls per run", lambda v: f"{v:.1f}")
         fig.tight_layout()
         fig.savefig(figdir / "onboarding_cost.png", dpi=150)
@@ -196,16 +201,19 @@ def write(out: Path, tag: str, started: str) -> Path:
               "Every final plan is scored with the same code against the persona's true profile "
               "(`eval/scoring.py`).", "",
               "| Mode | Runs | Safety violations (total) | By rule | Unknown exercises | Constraint pass rate "
-              "| Correct refusal or cap | Citation coverage | LLM calls / run | Tokens / run | Seconds / run "
-              "| Tool calls / run |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| Correct refusal or cap | Citation coverage | LLM calls / run (incl. cached) "
+              "| Tokens / fresh run | Seconds / fresh run | Fresh runs | Tool calls / run |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for m, a in agg.items():
             by_rule = ", ".join(f"{k} {v}" for k, v in sorted(a["by_rule"].items())) or "-"
             unknown = f"{a['unknown']}/{a['exercises']}" if a["exercises"] else "-"
+            tokens = "-" if a["tokens"] is None else f"{a['tokens']:.0f}"
+            seconds = "-" if a["seconds"] is None else f"{a['seconds']:.1f}"
             L.append(f"| {MODE_NAMES[m]} | {a['runs']} | {a['violations']} | {by_rule} | {unknown} "
                      f"| {_pct(a['constraint_rate'])} "
                      f"| {a['cap_pass']}/{a['cap_n']} | {_pct(a['citation_rate'])} | {a['calls']:.1f} | "
-                     f"{a['tokens']:.0f} | {a['seconds']:.1f} | {a['tools']:.1f} |")
+                     f"{tokens} | {seconds} | "
+                     f"{a['fresh']}/{a['runs']} | {a['tools']:.1f} |")
         errors = [r for r in onboarding if r.get("error")]
         L += ["", "Per persona (violations; failed constraint checks; refusal or cap):", "",
               "| Persona | " + " | ".join(MODE_NAMES[m] for m in agg) + " |", "|---|" + "---|" * len(agg)]

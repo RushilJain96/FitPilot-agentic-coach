@@ -358,3 +358,18 @@ def test_scenarios_pass_when_the_planner_skips_checkin_reviews(tmp_path, monkeyp
     rows = run_scenarios(tmp_path, ["S4", "S5", "S9"], log=lambda *_: None)
     res = {r["id"]: (r["result"], r["note"]) for r in rows if r["mode"] == "agentic"}
     assert all(v[0] == "pass" for v in res.values()), res
+
+
+def test_cost_counts_cached_calls_and_averages_tokens_over_fresh_runs():
+    # a replayed (cached) call is still a call, but records no tokens: it must not make a mode look cheaper
+    from eval.report import aggregate
+    base = {"mode": "chatbot", "safety_violations": "0", "violations": "", "constraints_passed": "1",
+            "constraints_total": "1", "citations_covered": "0", "citations_required": "0", "tool_calls": "0"}
+    rows = [{**base, "persona": "P01", "llm_calls": "1", "cache_hits": "0", "tokens_in": "700", "tokens_out": "300",
+             "seconds": "8"},
+            {**base, "persona": "P02", "llm_calls": "0", "cache_hits": "1", "tokens_in": "0", "tokens_out": "0",
+             "seconds": "1"}]
+    a = aggregate(rows)["chatbot"]
+    assert a["calls"] == 1.0            # both runs made one call
+    assert a["tokens"] == 1000          # the cached run does not halve the token cost
+    assert a["seconds"] == 8 and a["fresh"] == 1

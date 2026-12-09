@@ -435,3 +435,10 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
   - A test scripts a Planner that skips reviews and asks for a free revision. Without I8, S4, S5 and S9 fail exactly as on Groq; with it, all three pass.
 - **S7 harness fix (not a FitPilot bug):** the script said "my knee hurt on the lunges", but the real-model plan had no lunges, because the designer had avoided them for the knee. FitPilot correctly found nothing to remove. The simulator now falls back to an exercise that loads the reported area in that day's session, and the text names it ("... on the leg press today").
 - **Why:** the Planner decides *what else* to do, but some steps are not optional. This is the same split as D55: the LLM plans, and code guarantees the steps that safety and correctness depend on.
+
+### D62 — Cost counts cached calls; tokens are averaged over fresh runs (found while proofreading the report)
+- **Found:** the summary averaged `llm_calls` and tokens over all runs, but a call replayed from the response cache (`LLM_CACHE`) is counted in `cache_hits`, not `llm_calls`, and records no tokens or time. B1 showed 0.6 calls per run for a one-call chatbot; FitPilot's P02 run showed 1 call with 14 more replayed. Every mode looked cheaper than it is, by different amounts.
+- **We did:** `eval/report.py` now counts calls as `llm_calls + cache_hits`, and averages tokens and seconds over fresh runs (no cached call) only, with the number of fresh runs shown. The Groq summary and cost figure were rebuilt from the same CSVs (`--report`, no new LLM calls). A regression test covers it.
+- **Effect:** FitPilot 8.4 calls and ~15K tokens per onboarding, against 1.1 and ~1.4K for the chatbot: about 10x the tokens and 8x the calls, not the 13x and 10x first reported. Quality results are unchanged.
+- **Why:** a cost comparison must count the same work the same way in every mode, whatever the cache did.
+

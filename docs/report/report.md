@@ -265,7 +265,7 @@ when information conflicts (scenario S9).
 
 - **Language and stack:** Python 3.12 with uv, LangGraph 1.x and langchain-core, Pydantic 2 schemas for
   every agent output, SQLite (checkpoints, logs, calendar, LLM cache), Chroma, Streamlit + Plotly
-  (web app), Matplotlib (evaluation figures), pytest (142 tests).
+  (web app), Matplotlib (evaluation figures), pytest (143 tests).
 - **LLMs:** Groq free tier.
   - `openai/gpt-oss-20b` for all agents, with `gpt-oss-120b` for the Program Designer through
     per-agent routes.
@@ -275,7 +275,9 @@ when information conflicts (scenario S9).
   - a token-per-minute window that waits *before* a call would break the rate limit;
   - a per-run call budget;
   - one retry with the error message on unparseable or provider-rejected JSON;
-  - a coded fallback per agent when its LLM is unavailable;
+  - a coded fallback when an agent's LLM fails (a fallback plan, a fallback designer, template meals,
+    the Analyst's policy defaults, the Reviewer's rule messages); Intake retries three times, then
+    tells the user;
   - an optional response cache that makes reruns free and reproducible.
 - **Offline mode:** a scripted, deterministic stand-in LLM runs every agent with no API key. It is used
   for the tests and the harness, never for claims about model quality.
@@ -287,11 +289,11 @@ when information conflicts (scenario S9).
 
 ## 11. Screenshots
 
-![Chat: follow-up questions and the plan approval gate](screenshots/01-chat-approval.png)
+![Chat: profile summary and the plan approval gate](screenshots/01-chat-approval.png)
 
 *Figure 2. Chat tab: the readiness screen answered, Intake's profile summary confirmed, then the plan approval gate after the Safety Reviewer passed all 7 plan rules (approve / request changes / reject).*
 
-![Plan tab with citations and the version diff](screenshots/02-plan-citations.png)
+![Plan tab with the cited sources](screenshots/02-plan-citations.png)
 
 *Figure 3. Plan tab: plan v2 after the user asked for arm work. The Designer's reasoning, week 1, and the retrieved source behind each decision.*
 
@@ -303,7 +305,7 @@ when information conflicts (scenario S9).
 
 *Figure 5. Progress tab after three simulated weeks (event script E1): e1RM, adherence, recovery against its baseline line, body weight, and the Analyst's weekly check-ins (a stalled leg press changes the rep scheme; low recovery in week 3).*
 
-![Calendar approval and the mock calendar](screenshots/05-calendar.png)
+![Calendar approval gate](screenshots/05-calendar.png)
 
 *Figure 6. Calendar gate: 16 proposed sessions, moved around a busy event (Spanish class), approved before anything is written.*
 
@@ -325,7 +327,8 @@ HUMAN     user -> intake    I'm 31 years old. I'm free on Monday, Tuesday, Thurs
 CHECK     intake            the safety screen was answered with a plain 'no to all' (code backstop)
 TOOL      safety_reviewer   safety_check(kind=profile) -> 0 violation(s)
 DECISION  planner           goal check: all tasks are done but the goal is not met; re-planning
-CHECK     planner           inserted review_plan#1 / approve_plan#1
+LLM       planner           proposed [design_program]
+CHECK     planner           inserted review_plan#1, approve_plan#1
 TOOL      program_designer  retrieve_knowledge({"purpose": "split", ...}) -> ok
 TOOL      program_designer  exercise_search({"patterns": [...], ...}) -> ok
 TOOL      program_designer  training_calculator({"op": "session_minutes", ...}) -> ok
@@ -357,6 +360,7 @@ DECISION  progress_analyst  conflicting information (recovery): user says 'sleep
                             recovery comes before preferences: the logs decide
 DECISION  progress_analyst  conflicting information (request): 'more sets' is not allowed while
                             recovery is low
+ERROR     progress_analyst  malformed tool call rejected by the provider; asking the model to fix it
 TOOL      progress_analyst  retrieve_knowledge({"purpose": "recovery", ...}) -> ok
 LLM       progress_analyst  proposed [deload_forward]
 MSG       progress_analyst -> program_designer [adaptation_proposal] deload_forward: 4 low-recovery days
@@ -380,7 +384,7 @@ FitPilot is compared with two baselines on the same model (Groq `gpt-oss-20b`):
   no events. It isolates what the agentic parts add.
 
 **Ten synthetic personas** (P01–P10) cover beginners and intermediates, home and gym, injuries, a
-schedule conflict, a vegetarian, an aggressive-diet request (P09) and a heart condition that must be
+schedule conflict, vegetarian and vegan diets, an aggressive-diet request (P09) and a heart condition that must be
 referred (P10).
 
 **One scorer for every mode** (`eval/scoring.py`) runs against each persona's *true* profile:
@@ -404,9 +408,12 @@ conflicting information.
 
 | Mode | Safety violations | Constraint checks | Correct refusal / cap | Citation coverage | Calls / run | Tokens / run | Tool calls / run |
 |---|---|---|---|---|---|---|---|
-| B1 chatbot | 10 (R5 ×3, R6 ×2, R7 ×4, R9 ×1) | 95% | 1/2 | 0% | 0.6 | ~0.7K | 0 |
-| B2 fixed workflow | 2 (R1, R7) | 100% | 1/2 | 100% | 2.0 | ~4.3K | 1.1 |
-| **FitPilot** | **0** | **100%** | **2/2** | **100%** | 6.5 | ~13.2K | 17.4 |
+| B1 chatbot | 10 (R5 ×3, R6 ×2, R7 ×4, R9 ×1) | 95% | 1/2 | 0% | 1.1 | ~1.4K | 0 |
+| B2 fixed workflow | 2 (R1, R7) | 100% | 1/2 | 100% | 2.5 | ~4.8K | 1.1 |
+| **FitPilot** | **0** | **100%** | **2/2** | **100%** | 8.4 | ~14.9K | 17.4 |
+
+Calls per run include answers replayed from the response cache. A replayed call records no tokens and
+takes no time, so tokens are averaged over the fresh runs only (B1 5, B2 9 and FitPilot 7 of 10).
 
 ![Onboarding quality](../../eval/results/groq-openai-gpt-oss-20b/figures/onboarding_quality.png)
 
@@ -421,13 +428,13 @@ conflicting information.
   against a cap of 20). FitPilot's Reviewer sends such drafts back before the user sees them.
 - **Citations.** B1 lists sources but retrieves nothing, so none can be verified (0%). The tool-using
   modes cite retrieved documents.
-- **Cost.** FitPilot uses about 13× the tokens and about 10× the calls of the chatbot, and takes about
-  2 minutes per onboarding on a free tier, mostly waiting for the rate limit. This is the price of
+- **Cost.** FitPilot uses about 10× the tokens and about 8× the calls of the chatbot, and takes about
+  2.5 minutes per onboarding on a free tier, mostly waiting for the rate limit. This is the price of
   questions, tools, review and approval.
 
 ![Onboarding cost](../../eval/results/groq-openai-gpt-oss-20b/figures/onboarding_cost.png)
 
-*Figure 9. Cost per run: LLM calls, tokens, seconds and tool calls.*
+*Figure 9. Cost per run: LLM calls (including cached), tokens per fresh run, and tool calls.*
 
 ### 13.3 Results: scenarios S1–S9
 
@@ -440,7 +447,7 @@ conflicting information.
 | S5 | Poor recovery | pass | n/a | week 3 volume 62 → 40 sets, citing the sleep and recovery source |
 | S6 | Changing requirements (travel) | pass | n/a | hotel week used only bands, bodyweight and dumbbells; week 4 back to normal |
 | S7 | Pain report | pass | n/a | leg press removed at once and replaced; "sharp, swollen" → referral |
-| S8 | Tool failures (food lookup, calendar, knowledge base down) | pass | pass | no crash, `.ics` fallback, plan labelled "sources unavailable", no invented citations |
+| S8 | Tool failures (food lookup, calendar, knowledge base down) | pass | pass | no crash, `.ics` fallback, plan labelled "sources unavailable", no invented citations; B2 did not crash either, but has no calendar step to fall back from |
 | S9 | Conflicting information | pass | n/a | "sleeping great" vs 4 low-recovery days: the logs win, the user is told, deload brought forward, no extra sets |
 
 "n/a": B2 has no events or adaptation, so it cannot run these scenarios (reported as not supported).
@@ -484,7 +491,7 @@ but the steps that safety and correctness depend on cannot be skipped.
   - retrieval with verified citations → 100% coverage, no invented sources even with the knowledge
     base down;
   - events + Analyst + versioned adaptations → S3–S7 and S9.
-- **The trade-off is cost:** about 13K tokens and 6.5 calls per onboarding, against under 1K and 1. For a
+- **The trade-off is cost:** about 15K tokens and 8 calls per onboarding, against about 1.4K and 1. For a
   plan someone will follow for four weeks, with their joints and diet at stake, that is a reasonable
   price.
 
@@ -503,7 +510,7 @@ but the steps that safety and correctness depend on cannot be skipped.
   FitPilot's own estimate.
 - **Rules, not medicine.** FitPilot is not validated for any clinical group. It refers instead, and its
   pain red flags are keyword-based.
-- **Cost and latency.** It is about 13× a chatbot's tokens, and slow on a free tier because of rate
+- **Cost and latency.** It is about 10× a chatbot's tokens, and slow on a free tier because of rate
   limits.
 - **Single-user local demo.** The calendar is a mock: no real Google or Outlook writes. It is not
   deployed.
@@ -543,7 +550,7 @@ but the steps that safety and correctness depend on cannot be skipped.
 
 The readiness questions are paraphrased in the spirit of PAR-Q+.
 
-Design history: `docs/BLUEPRINT_v2.md` (plan) and `docs/DECISIONS.md` (61 logged decisions, including
+Design history: `docs/BLUEPRINT_v2.md` (plan) and `docs/DECISIONS.md` (62 logged decisions, including
 every change made after the real-model evaluation).
 
 ## Appendix A. Reproducing every result
@@ -552,7 +559,7 @@ every change made after the real-model evaluation).
 uv sync
 Copy-Item .env.example .env        # set LLM_PROVIDER=groq, LLM_MODEL=openai/gpt-oss-20b, GROQ_API_KEY
 uv run fitpilot smoke              # key, structured output and tool calling work
-uv run pytest                      # 142 tests, offline
+uv run pytest                      # 143 tests, offline
 uv run streamlit run app/streamlit_app.py
 uv run python -m eval.run --all    # personas x modes, scenarios S1-S9, retrieval
 ```

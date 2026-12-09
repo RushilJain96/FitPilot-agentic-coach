@@ -1,16 +1,16 @@
 # FitPilot evaluation: `groq-openai-gpt-oss-20b`
 
-Last run started 2026-12-10T02:35:35. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
+Last run started 2026-12-10T03:45:19. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
 
 ## Onboarding: 10 personas x 3 modes
 
 Every final plan is scored with the same code against the persona's true profile (`eval/scoring.py`).
 
-| Mode | Runs | Safety violations (total) | By rule | Unknown exercises | Constraint pass rate | Correct refusal or cap | Citation coverage | LLM calls / run | Tokens / run | Seconds / run | Tool calls / run |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| B1 chatbot | 10 | 10 | R5 3, R6 2, R7 4, R9 1 | 50/143 | 95% | 1/2 | 0% | 0.6 | 708 | 7.4 | 0.0 |
-| B2 fixed workflow | 10 | 2 | R1 1, R7 1 | 0/129 | 100% | 1/2 | 100% | 2.0 | 4292 | 30.0 | 1.1 |
-| FitPilot | 10 | 0 | - | 0/107 | 100% | 2/2 | 100% | 6.5 | 13197 | 124.9 | 17.4 |
+| Mode | Runs | Safety violations (total) | By rule | Unknown exercises | Constraint pass rate | Correct refusal or cap | Citation coverage | LLM calls / run (incl. cached) | Tokens / fresh run | Seconds / fresh run | Fresh runs | Tool calls / run |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B1 chatbot | 10 | 10 | R5 3, R6 2, R7 4, R9 1 | 50/143 | 95% | 1/2 | 0% | 1.1 | 1416 | 9.3 | 5/10 | 0.0 |
+| B2 fixed workflow | 10 | 2 | R1 1, R7 1 | 0/129 | 100% | 1/2 | 100% | 2.5 | 4769 | 32.9 | 9/10 | 1.1 |
+| FitPilot | 10 | 0 | - | 0/107 | 100% | 2/2 | 100% | 8.4 | 14949 | 145.6 | 7/10 | 17.4 |
 
 Per persona (violations; failed constraint checks; refusal or cap):
 
