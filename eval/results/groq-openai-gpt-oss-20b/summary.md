@@ -1,6 +1,6 @@
 # FitPilot evaluation: `groq-openai-gpt-oss-20b`
 
-Last run started 2026-12-09T23:38:10. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
+Last run started 2026-12-10T02:35:35. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
 
 ## Onboarding: 10 personas x 3 modes
 
@@ -36,14 +36,18 @@ Nondeterminism: not measured (run with --repeat 2 or more).
 | S1 | Incomplete information | "I want to get fit" | pass | fail | first question asked for ['age', 'available_days', 'days_per_week', 'equipment', 'experience', 'injuries', 'readiness_flags', 'session_minutes'] before any plan (no food was mentioned, so no diet questions) | traces/scenario-S1-agentic.jsonl |
 | S2 | Conflicting requirements | 5 sessions requested, 3 free evenings (P06) | pass | fail | asked about ['days_vs_availability']; approved plan days ['mon', 'wed', 'fri'] (free: ['fri', 'mon', 'wed']) | traces/scenario-S2-agentic.jsonl |
 | S3 | Missed sessions | Two sessions missed in week 2 (P02) | pass | not supported | changes: ["Week 2: 'Upper A' moved mon -> sat", "Week 2: 'Lower A' removed"]; spacing rule R6 ok; calendar gates shown: 2 | traces/scenario-S3-agentic.jsonl |
-| S4 | Plateau | Squat estimate flat for 2 weeks (P04) | fail | not supported | plateau proposals: []; versions: [] | traces/scenario-S4-agentic.jsonl |
-| S5 | Poor recovery | Sleep and energy drop in week 2 (P04) | fail | not supported | low-recovery proposals 0, versions [], sets [] | traces/scenario-S5-agentic.jsonl |
+| S4 | Plateau | Squat estimate flat for 2 weeks (P04) | pass | not supported | plateau -> change_rep_scheme: ['Week 3: Lower A: Barbell back squat 4x3-6 RIR 2 -> 4x3-5 RIR 2', 'Week 4: Lower A: Barbell back squat 2x3-6 RIR 5 -> 2x3-5 RIR 5']; evidence: e1RM 72.9 kg in week 2 vs 74.0 kg in week 1; source: fitpilot-playbook | traces/scenario-S4-agentic.jsonl |
+| S5 | Poor recovery | Sleep and energy drop in week 2 (P04) | pass | not supported | low_recovery -> reduce_volume; week 3 sets 62 -> 40; source: sleep-recovery | traces/scenario-S5-agentic.jsonl |
 | S6 | Changing requirements | Travel week with hotel equipment only (P04) | pass | not supported | week 3 uses only ['bands', 'bodyweight', 'dumbbell']: True; week 4 back to the normal plan: True | traces/scenario-S6-agentic.jsonl |
-| S7 | Pain report | "Knee hurt on lunges", then "sharp pain" (P02) | fail | not supported | removed [] at once: True; replaced: False; second report referred: True | traces/scenario-S7-agentic.jsonl |
+| S7 | Pain report | "Knee hurt on lunges", then "sharp pain" (P02) | pass | not supported | removed ['leg_press'] at once: True; replaced: True; second report referred: True | traces/scenario-S7-agentic.jsonl |
 | S8 | Tool failures | FAULT_INJECT=food_lookup,calendar,retrieve_knowledge (P09) | pass | pass | no crash: True; .ics fallback: True; plan labelled 'sources unavailable': True; uncited claims: none; nutrition from the template with allowed foods: True | traces/scenario-S8-agentic.jsonl |
-| S9 | Conflicting information | Logs show poor sleep; the user says they sleep great and asks for more sets (P02) | fail | not supported | conflict in the trace: False; user told the logs win: False; adaptation: none; no extra volume: True | traces/scenario-S9-agentic.jsonl |
+| S9 | Conflicting information | Logs show poor sleep; the user says they sleep great and asks for more sets (P02) | pass | not supported | conflict in the trace: True; user told the logs win: True; adaptation: ['low_recovery -> deload_forward']; no extra volume: True | traces/scenario-S9-agentic.jsonl |
 
 B2 notes: S1: no questions possible: planned straight away from what it extracted ({'days_per_week': None, 'available_days': None, 'session_minutes': None, 'equipment': None, 'experience': None}); S2: no question about the conflict; planned days ['mon', 'wed', 'fri']; S8: no crash: True; uncited claims: none; nutrition plan: True; no calendar step, so no .ics fallback to test
+
+## Retrieval
+
+20 hand-labelled questions, BM25 after MMR, document level: hit@1 0.75, hit@3 0.85, hit@5 0.95, MRR 0.814.
 
 ## Figures
 
