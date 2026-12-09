@@ -7,6 +7,8 @@ the Planner has planned a nutrition task.
 """
 from __future__ import annotations
 
+import re
+
 from fitpilot.agents.base import mark_read, structured_call, system_prompt, unread
 from fitpilot.core.config import safety_rules, settings
 from fitpilot.core.llm import LLMError, get_llm
@@ -92,10 +94,26 @@ def merge(profile: UserProfile, ext: ProfileExtraction) -> tuple[UserProfile, li
     return UserProfile.model_validate(data), changes
 
 
+SCREEN_HEADER = "Quick safety screen"
+# A whole-answer denial only: "No to all of them." / "None of those." / "no". Anything longer, or with
+# "but", "except" or a "yes", goes to the model, so a partial yes is never read as a clean screen (D58).
+DENIAL = re.compile(r"^(no(pe)?|none)\b[\s,]*(to\s+)?(all|any)?\s*(of\s+(them|those|these|it|that))?[\s.!]*$", re.I)
+
+
+def denies_all(text: str) -> bool:
+    return bool(DENIAL.match(text.strip()))
+
+
+def last_question(state) -> str:
+    """The last thing Intake asked the user (empty before the first question)."""
+    return next((m.text for m in reversed(state.get("chat") or [])
+                 if m.role == "assistant" and m.agent == "intake"), "")
+
+
 def readiness_question() -> str:
     qs = safety_rules()["readiness_questions"]
     lines = "\n".join(f"   {chr(97 + i)}) {q}" for i, q in enumerate(qs))
-    return ("Quick safety screen (answer yes/no; 'no to all' is fine):\n" + lines +
+    return (SCREEN_HEADER + " (answer yes/no; 'no to all' is fine):\n" + lines +
             "\n   Also: are you pregnant, recovering from surgery or rehab, or managing an eating disorder?")
 
 
@@ -129,9 +147,12 @@ def intake_node(state: FitState) -> dict:
             if kw not in ist.scope_flags:
                 ist.scope_flags.append(kw)
                 T("decision", f"keyword backstop (R3): user text mentions '{kw}' -> must ask explicitly")
+        # the question being answered: "No to all of them." means nothing without it (D58)
+        asked = last_question(state)
         user = (f"Current profile (JSON): {profile.model_dump_json(exclude_none=True)}\n"
                 f"Summary already shown to the user: {ist.summary_shown}\n"
-                f"New message(s) from the user:\n{text}\n\nExtract only what the user stated.")
+                + (f"Your last question to the user:\n{asked}\n" if asked else "")
+                + f"New message(s) from the user:\n{text}\n\nExtract only what the user stated.")
         try:
             ext = structured_call(get_llm(), "intake", system_prompt("intake"), user, ProfileExtraction)
             profile, changes = merge(profile, ext)
@@ -139,6 +160,10 @@ def intake_node(state: FitState) -> dict:
                                                                     if ext.ambiguities else ""))
             for c in changes:
                 T("decision", f"profile {c}")
+            if profile.readiness_flags is None and SCREEN_HEADER in asked and denies_all(text):
+                profile = profile.model_copy(update={"readiness_flags": []})
+                T("validator", "the safety screen was answered with a plain 'no to all' (code backstop): "
+                               "readiness_flags -> []")
             ist.rounds += 1
             ist.llm_failures = 0
         except LLMError as exc:

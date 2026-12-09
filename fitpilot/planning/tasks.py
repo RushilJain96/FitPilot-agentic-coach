@@ -149,6 +149,26 @@ def _enforce_invariants(res: PatchResult, triggered_by: str) -> None:
             if t is not gather and gather.id not in t.depends_on:
                 t.depends_on.append(gather.id)
 
+    # I8: a weekly check-in is always reviewed against the logs first, and it can change the plan only through
+    # the Analyst's adaptations (the policy table). On Groq the Planner sometimes proposed nothing ("a review
+    # already happened") or a free revision straight from the user's note ("add more sets"), so the logs
+    # were never read (D61). Free revisions stay with the approval gate, where the user edits a plan.
+    if triggered_by == "event:weekly_checkin":
+        for old in [t for t in res.added if t.type == "revise_program"]:
+            tasks.remove(old)
+            new = _add(tasks, "adapt_program", old.reason, triggered_by, old.depends_on)
+            res.added[res.added.index(old)] = new
+            res.notes.append(f"{old.id} -> {new.id}: a check-in changes the plan only through the Analyst's "
+                             "adaptations")
+        review = next((t for t in res.added if t.type == "weekly_review"), None)
+        if review is None:
+            review = _add(tasks, "weekly_review", "every check-in is read against the logs", triggered_by, [])
+            res.added.insert(0, review)
+            res.notes.append(f"inserted {review.id}: every check-in is reviewed against the logs")
+        for t in res.added:
+            if t is not review and review.id not in t.depends_on and t.type != "gather_requirements":
+                t.depends_on.append(review.id)
+
     # I7: a calendar write needs the user's approval of *these* changes: every schedule_sessions,
     # approve_calendar and write_calendar in a patch get a fresh gate and write, never an old approval
     sched = next((t for t in res.added if t.type == "schedule_sessions"), None)

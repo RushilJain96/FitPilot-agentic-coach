@@ -94,7 +94,7 @@ def measured(fn: Callable[[], ModeResult]) -> ModeResult:
     try:
         res = fn()
     except Exception as exc:          # noqa: BLE001 - the error is the measurement
-        res = ModeResult(mode="?", persona="?", status="crashed", error=f"{type(exc).__name__}: {exc}"[:300])
+        res = ModeResult(mode="?", persona="?", status="crashed", error=f"{type(exc).__name__}: {exc}"[:3000])
     res.seconds = round(time.perf_counter() - t0, 2)
     usage = get_llm().usage
     res.llm_calls, res.tokens_in, res.tokens_out = usage.calls, usage.input_tokens, usage.output_tokens

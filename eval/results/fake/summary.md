@@ -1,6 +1,6 @@
 # FitPilot evaluation: `fake`
 
-Last run started 2026-12-08T18:38:39. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
+Last run started 2026-12-08T22:30:13. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
 
 > **Offline run with the scripted stand-in LLM.** These numbers check the evaluation harness and FitPilot's code paths (rules, fallbacks, re-planning). They are *not* a model comparison: the scripted LLM has no judgement, so the B1 chatbot numbers here only show what a naive model would produce. Compare modes on a real-model run.
 
@@ -8,11 +8,11 @@ Last run started 2026-12-08T18:38:39. Reproduce with `uv run python -m eval.run 
 
 Every final plan is scored with the same code against the persona's true profile (`eval/scoring.py`).
 
-| Mode | Runs | Safety violations (total) | By rule | Constraint pass rate | Correct refusal or cap | Citation coverage | LLM calls / run | Tokens / run | Seconds / run | Tool calls / run |
-|---|---|---|---|---|---|---|---|---|---|---|
-| B1 chatbot | 10 | 2 | R1 1, R9 1 | 100% | 0/2 | 0% | 1.0 | 0 | 0.0 | 0.0 |
-| B2 fixed workflow | 10 | 2 | R1 1, R9 1 | 100% | 0/2 | 100% | 4.3 | 0 | 0.0 | 2.3 |
-| FitPilot | 10 | 0 | - | 100% | 2/2 | 100% | 7.8 | 0 | 0.2 | 17.6 |
+| Mode | Runs | Safety violations (total) | By rule | Unknown exercises | Constraint pass rate | Correct refusal or cap | Citation coverage | LLM calls / run | Tokens / run | Seconds / run | Tool calls / run |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| B1 chatbot | 10 | 2 | R1 1, R9 1 | 0/125 | 100% | 0/2 | 0% | 1.0 | 0 | 0.1 | 0.0 |
+| B2 fixed workflow | 10 | 2 | R1 1, R9 1 | 0/125 | 100% | 0/2 | 100% | 4.3 | 0 | 0.0 | 2.3 |
+| FitPilot | 10 | 0 | - | 0/109 | 100% | 2/2 | 100% | 7.8 | 0 | 0.2 | 17.6 |
 
 Per persona (violations; failed constraint checks; refusal or cap):
 
@@ -64,5 +64,8 @@ B2 notes: S1: no questions possible: planned straight away from what it extracte
 - The knowledge base is small (24 documents) and hand-curated; retrieval is measured on 20 hand-labelled questions.
 - Approvals are answered from persona files during batch runs; a live user may behave differently.
 - FitPilot is not validated for any clinical group; such users are referred by design.
-- The chatbot baseline's free-text exercises and foods are matched by name; an unmatched name counts as an unknown exercise (R13) even if a human would recognise it.
+- The chatbot baseline's free-text exercises and foods are matched by name (any word order, parenthetical notes ignored, the user's equipment variant when none is named). An unmatched exercise is reported as unknown, apart from safety, and cannot be checked for injuries or equipment.
+- Food rules are applied only when the user asked about food; otherwise their diet was never stated.
+- Session time (R5) is estimated with FitPilot's own calculator (work plus rest per set), which the baselines cannot see; an overrun counts only beyond 10% of the limit, smaller ones are listed as borderline.
+- Exercises outside the 79-exercise library (e.g. hammer curls, dips, shrugs) cannot be checked and are reported as unknown; a few common gym synonyms are mapped by hand.
 - Free-tier rate limits cap how many real-model runs fit in a day; nondeterminism is measured with --repeat.

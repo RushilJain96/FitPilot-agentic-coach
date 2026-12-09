@@ -41,6 +41,10 @@ PATTERN_STRENGTH = {"squat": 1.0, "hinge": 1.2, "lunge": 0.45, "glute": 1.0, "ho
                     "triceps": 0.25, "calves": 0.6, "core": 0.2, "conditioning": 0.2}
 LEVEL_FACTOR = {"beginner": 0.6, "intermediate": 1.0, "advanced": 1.35}
 USER_EVENTS = {"missed_session", "travel", "pain_report"}
+# movement patterns that load each body area, for pain reports whose scripted pattern is not in the plan
+AREA_PATTERNS = {"knee": {"lunge", "squat", "knee_extension", "knee_flexion"}, "hip": {"hinge", "glute", "lunge"},
+                 "shoulder": {"vertical_push", "horizontal_push", "lateral_delt"}, "back": {"hinge", "horizontal_pull"},
+                 "elbow": {"biceps", "triceps"}, "ankle": {"calves", "lunge"}}
 
 
 def load_script(name_or_path: str) -> dict:
@@ -152,8 +156,15 @@ class LogSimulator:
                         hit = [e.exercise_id for e in session.exercises
                                if pain.get("exercise_id") == e.exercise_id
                                or (exlib.get(e.exercise_id) or {}).get("pattern") == pain.get("pattern")]
+                        if not hit:
+                            # the plan has no exercise of the scripted pattern that day (a real-model designer
+                            # may avoid lunges for a knee): the pain comes from one that loads the area
+                            loads = AREA_PATTERNS.get(pain.get("area") or "", set())
+                            hit = [e.exercise_id for e in session.exercises
+                                   if (exlib.get(e.exercise_id) or {}).get("pattern") in loads][:1]
+                        name = (exlib.get(hit[0]) or {}).get("name", hit[0]).lower() if hit else "session"
                         out.append({"type": "pain_report", "week": week, "day": code, "area": pain.get("area"),
-                                    "exercise_ids": hit, "text": pain["text"]})
+                                    "exercise_ids": hit, "text": pain["text"].replace("{exercise}", name)})
         weekly_change = nutrition.targets.weekly_change_kg if nutrition else 0.0
         self._wellness(d, week, trained_yesterday, weekly_change)
         if code == "sun":

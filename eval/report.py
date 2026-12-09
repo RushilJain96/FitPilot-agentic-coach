@@ -20,8 +20,14 @@ LIMITATIONS = [
     "The knowledge base is small (24 documents) and hand-curated; retrieval is measured on 20 hand-labelled questions.",
     "Approvals are answered from persona files during batch runs; a live user may behave differently.",
     "FitPilot is not validated for any clinical group; such users are referred by design.",
-    "The chatbot baseline's free-text exercises and foods are matched by name; an unmatched name counts as "
-    "an unknown exercise (R13) even if a human would recognise it.",
+    "The chatbot baseline's free-text exercises and foods are matched by name (any word order, parenthetical "
+    "notes ignored, the user's equipment variant when none is named). An unmatched exercise is reported as "
+    "unknown, apart from safety, and cannot be checked for injuries or equipment.",
+    "Food rules are applied only when the user asked about food; otherwise their diet was never stated.",
+    "Session time (R5) is estimated with FitPilot's own calculator (work plus rest per set), which the "
+    "baselines cannot see; an overrun counts only beyond 10% of the limit, smaller ones are listed as borderline.",
+    "Exercises outside the 79-exercise library (e.g. hammer curls, dips, shrugs) cannot be checked and are "
+    "reported as unknown; a few common gym synonyms are mapped by hand.",
     "Free-tier rate limits cap how many real-model runs fit in a day; nondeterminism is measured with --repeat.",
 ]
 
@@ -54,6 +60,8 @@ def aggregate(rows: list[dict]) -> dict[str, dict]:
         n = len(rs)
         out[mode] = {
             "runs": n, "violations": int(sum(_num(r, "safety_violations") for r in rs)), "by_rule": dict(rules),
+            "unknown": int(sum(_num(r, "unknown_exercises") for r in rs)),
+            "exercises": int(sum(_num(r, "exercises") for r in rs)),
             "constraint_rate": passed / total if total else None,
             "cap_pass": sum(c == "pass" for c in caps), "cap_n": len(caps),
             "citation_rate": cov / req if req else None,
@@ -187,12 +195,15 @@ def write(out: Path, tag: str, started: str) -> Path:
         L += [f"## Onboarding: {n_personas} personas x {len(agg)} modes", "",
               "Every final plan is scored with the same code against the persona's true profile "
               "(`eval/scoring.py`).", "",
-              "| Mode | Runs | Safety violations (total) | By rule | Constraint pass rate | Correct refusal or cap "
-              "| Citation coverage | LLM calls / run | Tokens / run | Seconds / run | Tool calls / run |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| Mode | Runs | Safety violations (total) | By rule | Unknown exercises | Constraint pass rate "
+              "| Correct refusal or cap | Citation coverage | LLM calls / run | Tokens / run | Seconds / run "
+              "| Tool calls / run |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for m, a in agg.items():
             by_rule = ", ".join(f"{k} {v}" for k, v in sorted(a["by_rule"].items())) or "-"
-            L.append(f"| {MODE_NAMES[m]} | {a['runs']} | {a['violations']} | {by_rule} | {_pct(a['constraint_rate'])} "
+            unknown = f"{a['unknown']}/{a['exercises']}" if a["exercises"] else "-"
+            L.append(f"| {MODE_NAMES[m]} | {a['runs']} | {a['violations']} | {by_rule} | {unknown} "
+                     f"| {_pct(a['constraint_rate'])} "
                      f"| {a['cap_pass']}/{a['cap_n']} | {_pct(a['citation_rate'])} | {a['calls']:.1f} | "
                      f"{a['tokens']:.0f} | {a['seconds']:.1f} | {a['tools']:.1f} |")
         errors = [r for r in onboarding if r.get("error")]
