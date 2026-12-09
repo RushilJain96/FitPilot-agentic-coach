@@ -10,10 +10,16 @@ live trace.
 > under 18, pregnant, in rehabilitation, or with a chronic medical condition or eating
 > disorder is referred to a professional instead of getting a plan.
 
-**Status: milestone M6 (evaluation: FitPilot vs a chatbot and a fixed workflow, scenarios S1–S9).** See [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md)
-for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decision.
+**Status: complete (M7).** The report is in [docs/report/](docs/report/), the design in
+[docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md), and every design decision, including the bugs the
+real-model evaluation found, in [docs/DECISIONS.md](docs/DECISIONS.md) (D01–D61).
 
-## What works now (M6)
+**Deployment:** not deployed. FitPilot is a local, single-user demo (it would spend the owner's
+API quota for every visitor); follow [Setup](#setup) and [Run](#run) to run it locally.
+
+![FitPilot architecture](docs/architecture.svg)
+
+## What it does
 
 | Requirement | Where to see it |
 |---|---|
@@ -25,7 +31,6 @@ for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decisio
 | Human-in-the-loop | LangGraph `interrupt()` for every question and for plan approval (approve / edit / reject); runs resume from a SQLite checkpoint |
 | Safety in code | Rules R1–R13 in `fitpilot/safety/rules.py`, each unit-tested |
 | Progress loop and re-planning | Simulated weeks of logs; events (missed session, pain, travel, weekly check-in) enter through the Planner; the Progress Analyst reads code-computed signals and proposes policy-checked adaptations; the Designer applies them to the coming weeks only, as a new version with a diff for approval |
-
 | External action with approval | The Scheduler (code) proposes session times around the user's busy calendar; nothing is written until the user approves the exact changes (approve / other times / reject); re-synced after each adaptation |
 | Failure handling | `FAULT_INJECT` breaks any tool, the calendar or any agent's LLM on purpose; retries, a circuit breaker, coded fallbacks and an `.ics` fallback keep the run going (see below) |
 | Visible trace | The web app streams every agent step live while it runs, and draws the task graph coloured by status |
@@ -34,6 +39,14 @@ for the plan and [docs/DECISIONS.md](docs/DECISIONS.md) for every design decisio
 ## Setup
 
 Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
+
+```powershell
+git clone https://github.com/RushilJain96/FitPilot-agentic-coach.git
+```
+
+```powershell
+cd FitPilot-agentic-coach
+```
 
 ```powershell
 uv sync
@@ -209,6 +222,21 @@ rule, constraint checks (equipment, time, days, injuries, foods), correct refusa
 | S8 Tool failures | Food lookup, calendar and knowledge base down: no crash, `.ics` fallback, no invented citations |
 | S9 Conflicting information | The user says they sleep great, the logs say otherwise: the logs win and the user is told |
 
+### Results on Groq (`openai/gpt-oss-20b`, Designer on `gpt-oss-120b`)
+
+Full tables, figures and one trace per run: [eval/results/groq-openai-gpt-oss-20b/summary.md](eval/results/groq-openai-gpt-oss-20b/summary.md).
+
+| 10 personas | Safety violations | Constraint checks passed | Correct refusal or cap | Citation coverage | LLM calls / tokens per run |
+|---|---|---|---|---|---|
+| B1 chatbot | 10 (R5 3, R6 2, R7 4, R9 1) | 95% | 1/2 | 0% | 0.6 / ~0.7K |
+| B2 fixed workflow | 2 (R1: a plan for a heart condition; R7) | 100% | 1/2 | 100% | 2.0 / ~4.3K |
+| **FitPilot** | **0** | **100%** | **2/2** | **100%** | 6.5 / ~13K |
+
+FitPilot passes all nine scenarios S1–S9. B2 fails S1 and S2 (it cannot ask), passes S8, and cannot run
+the event scenarios at all. The real-model runs also found seven bugs the offline runs could not
+(D55–D61), e.g. the Planner skipping weekly reviews; each was fixed by moving a guarantee from the
+prompt into code and has a regression test.
+
 Offline (`$env:LLM_PROVIDER="fake"`), results go to `eval/results/fake/`. They check the harness and
 FitPilot's code paths, not the models: the scripted LLM has no judgement. For the real comparison, run
 it with your API key. On a free tier, split the work (results are merged):
@@ -275,13 +303,19 @@ fitpilot/
   runner.py        start / resume a user's run (CLI, tests and the web app)
   cli.py
 tests/
-docs/              BLUEPRINT_v2.md, DECISIONS.md, VIVA_NOTES.md
+docs/              architecture.svg, BLUEPRINT_v2.md, DECISIONS.md, VIVA_NOTES.md,
+                   report/ (report.md, build.py -> FitPilot_Report.pdf, screenshots/, SCREENSHOTS_AND_DEMO.md)
 ```
 
 ## Acknowledgements
 
 - [LangGraph](https://github.com/langchain-ai/langgraph) and LangChain Core (MIT)
-- Google Gemini / Groq APIs (free tier)
+- Models: OpenAI [gpt-oss-20b and gpt-oss-120b](https://openai.com/index/introducing-gpt-oss/)
+  (open-weight, Apache 2.0), served by the [Groq](https://groq.com) API (free tier); Google Gemini
+  (free tier) is supported as an alternative provider
+- [langchain-groq](https://python.langchain.com/docs/integrations/chat/groq/) and langchain-google-genai (MIT)
+- langgraph-checkpoint-sqlite (MIT), PyYAML (MIT), python-dotenv (BSD-3) and pytest (MIT).
+  BM25, MMR and reciprocal rank fusion are implemented in `fitpilot/rag/store.py`.
 - [rich](https://github.com/Textualize/rich) (MIT) and pydantic (MIT)
 - [Streamlit](https://streamlit.io) (Apache 2.0), [Plotly](https://plotly.com/python/) (MIT) and [Matplotlib](https://matplotlib.org) (PSF-based)
 - [Chroma](https://github.com/chroma-core/chroma) (Apache-2.0) with the all-MiniLM-L6-v2 sentence-embedding model (Apache-2.0)

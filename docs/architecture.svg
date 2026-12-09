@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 800" width="1260" height="800" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <style>
+      .t  { font-size: 14px; font-weight: 600; fill: #191919; }
+      .s  { font-size: 11.5px; fill: #444; }
+      .m  { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; fill: #191919; }
+      .h  { font-size: 12px; font-weight: 600; fill: #666; letter-spacing: .06em; }
+      .lbl{ font-size: 11px; fill: #555; font-style: italic; }
+      .llm  { fill: #eaf2fd; stroke: #257de0; stroke-width: 1.5; }
+      .code { fill: #e6f7f2; stroke: #00a37a; stroke-width: 1.5; }
+      .hum  { fill: #fdefe7; stroke: #f47230; stroke-width: 1.5; }
+      .data { fill: #f4f4f4; stroke: #8a8a8a; stroke-width: 1.2; }
+      .tool { fill: #ffffff; stroke: #8a8a8a; stroke-width: 1.2; }
+      .ln   { stroke: #555; stroke-width: 1.4; fill: none; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1260" height="800" fill="#ffffff"/>
+  <text x="30" y="38" font-size="20" font-weight="700" fill="#191919">FitPilot architecture</text>
+  <text x="30" y="60" class="s">Supervisor + shared state + plan-and-execute. The LLM understands, chooses and explains; code validates, computes and enforces safety.</text>
+
+  <!-- ===== left column ===== -->
+  <rect class="data" x="30" y="90" width="180" height="140" rx="8"/>
+  <text class="t" x="44" y="114">Progress loop</text>
+  <text class="s" x="44" y="136">training + wellness logs</text>
+  <text class="s" x="44" y="152">(SQLite, simulator or user)</text>
+  <text class="s" x="44" y="176">events:</text>
+  <text class="s" x="44" y="192">weekly check-in · missed</text>
+  <text class="s" x="44" y="208">session · travel · pain</text>
+
+  <rect class="data" x="30" y="262" width="180" height="88" rx="8"/>
+  <text class="t" x="44" y="286">User</text>
+  <text class="s" x="44" y="306">Streamlit web app (chat,</text>
+  <text class="s" x="44" y="322">plan, progress, calendar,</text>
+  <text class="s" x="44" y="338">live trace) or CLI</text>
+
+  <rect class="hum" x="30" y="384" width="180" height="176" rx="8"/>
+  <text class="t" x="44" y="408">Human gate</text>
+  <text class="s" x="44" y="426">LangGraph interrupt()</text>
+  <text class="s" x="44" y="450">• follow-up questions</text>
+  <text class="s" x="44" y="468">• plan: approve / edit /</text>
+  <text class="s" x="56" y="484">reject (re-plans)</text>
+  <text class="s" x="44" y="502">• adaptation diffs</text>
+  <text class="s" x="44" y="520">• calendar writes:</text>
+  <text class="s" x="56" y="536">approve exact changes</text>
+
+  <!-- ===== Planner ===== -->
+  <rect class="data" x="240" y="90" width="770" height="140" rx="10"/>
+  <text class="h" x="256" y="112">PLANNER (SUPERVISOR)</text>
+  <rect class="llm" x="256" y="124" width="236" height="90" rx="7"/>
+  <text class="t" x="270" y="148">Planner LLM</text>
+  <text class="s" x="270" y="168">proposes a task-graph patch</text>
+  <text class="s" x="270" y="184">for a goal, feedback or event</text>
+  <text class="s" x="270" y="200">(add / cancel typed tasks)</text>
+  <rect class="code" x="506" y="124" width="236" height="90" rx="7"/>
+  <text class="t" x="520" y="148">Validator (code)</text>
+  <text class="s" x="520" y="168">invariants I0–I8: screen first,</text>
+  <text class="s" x="520" y="184">review → approval, calendar gate,</text>
+  <text class="s" x="520" y="200">check-ins reviewed; goal check</text>
+  <rect class="code" x="756" y="124" width="238" height="90" rx="7"/>
+  <text class="t" x="770" y="148">Dispatcher (code)</text>
+  <text class="s" x="770" y="168">runs ready tasks by priority,</text>
+  <text class="s" x="770" y="184">tracks status, retries, stops</text>
+  <text class="s" x="770" y="200">after 2 failed revisions</text>
+  <path class="ln" d="M492,169 L504,169" marker-end="url(#arr)"/>
+  <path class="ln" d="M742,169 L754,169" marker-end="url(#arr)"/>
+
+  <!-- events into planner -->
+  <path class="ln" d="M210,160 L238,160" marker-end="url(#arr)"/>
+
+  <!-- dispatch bus -->
+  <path class="ln" d="M875,230 L875,246 L310,246"/>
+  <path class="ln" d="M310,246 L310,260" marker-end="url(#arr)"/>
+  <path class="ln" d="M440,246 L440,260" marker-end="url(#arr)"/>
+  <path class="ln" d="M570,246 L570,260" marker-end="url(#arr)"/>
+  <path class="ln" d="M700,246 L700,260" marker-end="url(#arr)"/>
+  <path class="ln" d="M830,246 L830,260" marker-end="url(#arr)"/>
+  <path class="ln" d="M950,246 L950,260" marker-end="url(#arr)"/>
+  <text class="lbl" x="560" y="241">dispatch the next ready task to its owner</text>
+
+  <!-- ===== agents ===== -->
+  <rect class="llm" x="250" y="262" width="120" height="88" rx="8"/>
+  <text class="t" x="262" y="285">Intake</text>
+  <text class="s" x="262" y="304">extracts profile,</text>
+  <text class="s" x="262" y="319">finds gaps and</text>
+  <text class="s" x="262" y="334">conflicts, asks</text>
+
+  <rect class="llm" x="380" y="262" width="120" height="88" rx="8"/>
+  <text class="t" x="392" y="285">Program</text>
+  <text class="t" x="392" y="302">Designer</text>
+  <text class="s" x="392" y="320">split, exercises,</text>
+  <text class="s" x="392" y="335">sets · adapts weeks</text>
+
+  <rect class="llm" x="510" y="262" width="120" height="88" rx="8"/>
+  <text class="t" x="522" y="285">Nutrition</text>
+  <text class="t" x="522" y="302">Coach</text>
+  <text class="s" x="522" y="320">kcal, protein,</text>
+  <text class="s" x="522" y="335">meals, groceries</text>
+
+  <rect class="code" x="640" y="262" width="120" height="88" rx="8"/>
+  <text class="t" x="652" y="285">Safety</text>
+  <text class="t" x="652" y="302">Reviewer</text>
+  <text class="s" x="652" y="320">rules decide; LLM</text>
+  <text class="s" x="652" y="335">explains · refers</text>
+
+  <rect class="llm" x="770" y="262" width="120" height="88" rx="8"/>
+  <text class="t" x="782" y="285">Progress</text>
+  <text class="t" x="782" y="302">Analyst</text>
+  <text class="s" x="782" y="320">signals → policy-</text>
+  <text class="s" x="782" y="335">checked adaptations</text>
+
+  <rect class="code" x="900" y="262" width="110" height="88" rx="8"/>
+  <text class="t" x="912" y="285">Scheduler</text>
+  <text class="s" x="912" y="304">(code step)</text>
+  <text class="s" x="912" y="320">free slots,</text>
+  <text class="s" x="912" y="335">calendar diff</text>
+
+  <!-- agents <-> state -->
+  <path class="ln" d="M310,352 L310,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="ln" d="M440,352 L440,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="ln" d="M570,352 L570,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="ln" d="M700,352 L700,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="ln" d="M830,352 L830,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="ln" d="M955,352 L955,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+
+  <!-- ===== shared state ===== -->
+  <rect class="data" x="240" y="384" width="770" height="72" rx="8"/>
+  <text class="t" x="256" y="407">Shared state (LangGraph graph state, checkpointed in SQLite)</text>
+  <text class="s" x="256" y="427">profile · task graph · inbox of typed agent messages (training_load, revise_request, adaptation_proposal)</text>
+  <text class="s" x="256" y="444">· plan versions with diffs · nutrition plan · pending question or approval · append-only trace</text>
+
+  <!-- user <-> gate, gate <-> state -->
+  <path class="ln" d="M120,350 L120,382" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="ln" d="M210,420 L238,420" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text class="lbl" x="213" y="440">pending</text>
+
+  <!-- state/agents -> tools -->
+  <path class="ln" d="M625,456 L625,486" marker-end="url(#arr)"/>
+  <text class="lbl" x="635" y="476">agents choose their own tool calls (bounded loop); guardrails are forced by code</text>
+
+  <!-- ===== tools ===== -->
+  <rect class="data" x="240" y="488" width="770" height="134" rx="10"/>
+  <text class="h" x="256" y="510">TOOLS (every tool returns ok / error and never raises; FAULT_INJECT breaks any of them)</text>
+  <rect class="tool" x="256" y="522" width="180" height="40" rx="6"/>
+  <text class="m" x="268" y="540">exercise_search</text><text class="s" x="268" y="555">79 tagged exercises</text>
+  <rect class="tool" x="444" y="522" width="180" height="40" rx="6"/>
+  <text class="m" x="456" y="540">training_calculator</text><text class="s" x="456" y="555">minutes, volume, e1RM</text>
+  <rect class="tool" x="632" y="522" width="180" height="40" rx="6"/>
+  <text class="m" x="644" y="540">energy_calculator</text><text class="s" x="644" y="555">Mifflin–St Jeor, floors</text>
+  <rect class="tool" x="820" y="522" width="174" height="40" rx="6"/>
+  <text class="m" x="832" y="540">food_lookup</text><text class="s" x="832" y="555">foods.csv per 100 g</text>
+  <rect class="tool" x="256" y="570" width="180" height="40" rx="6"/>
+  <text class="m" x="268" y="588">retrieve_knowledge</text><text class="s" x="268" y="603">RAG, see right</text>
+  <rect class="tool" x="444" y="570" width="180" height="40" rx="6"/>
+  <text class="m" x="456" y="588">progress_analytics</text><text class="s" x="456" y="603">adherence, plateau, recovery</text>
+  <rect class="code" x="632" y="570" width="180" height="40" rx="6"/>
+  <text class="m" x="644" y="588">safety_check</text><text class="s" x="644" y="603">rules R1–R13 (YAML + code)</text>
+  <rect class="hum" x="820" y="570" width="174" height="40" rx="6"/>
+  <text class="m" x="832" y="588">calendar</text><text class="s" x="832" y="603">mock + .ics, needs approval</text>
+
+  <!-- ===== right column ===== -->
+  <rect class="data" x="1040" y="90" width="190" height="140" rx="8"/>
+  <text class="t" x="1054" y="114">LLM router</text>
+  <text class="s" x="1054" y="134">Groq gpt-oss-20b (agents)</text>
+  <text class="s" x="1054" y="150">gpt-oss-120b (Designer)</text>
+  <text class="s" x="1054" y="166">structured output (JSON</text>
+  <text class="s" x="1054" y="182">schema) + tool calling</text>
+  <text class="s" x="1054" y="198">rate limit · call budget</text>
+  <text class="s" x="1054" y="214">cache · scripted LLM offline</text>
+  <path class="ln" d="M1010,160 L1038,160" marker-end="url(#arr)"/>
+
+  <rect class="data" x="1040" y="262" width="190" height="360" rx="8"/>
+  <text class="t" x="1054" y="286">RAG pipeline</text>
+  <rect class="tool" x="1054" y="298" width="162" height="44" rx="6"/>
+  <text class="s" x="1064" y="316">24 own-words summaries</text>
+  <text class="s" x="1064" y="332">WHO, ACSM, ISSN, papers</text>
+  <path class="ln" d="M1135,342 L1135,354" marker-end="url(#arr)"/>
+  <rect class="tool" x="1054" y="356" width="162" height="44" rx="6"/>
+  <text class="s" x="1064" y="374">chunk on headers,</text>
+  <text class="s" x="1064" y="390">~220 tokens, overlap 40</text>
+  <path class="ln" d="M1135,400 L1135,412" marker-end="url(#arr)"/>
+  <rect class="tool" x="1054" y="414" width="162" height="44" rx="6"/>
+  <text class="s" x="1064" y="432">BM25 + MiniLM/Chroma</text>
+  <text class="s" x="1064" y="448">RRF (BM25 if no index)</text>
+  <path class="ln" d="M1135,458 L1135,470" marker-end="url(#arr)"/>
+  <rect class="tool" x="1054" y="472" width="162" height="44" rx="6"/>
+  <text class="s" x="1064" y="490">MMR → top-5 chunks</text>
+  <text class="s" x="1064" y="506">with document ids</text>
+  <path class="ln" d="M1135,516 L1135,528" marker-end="url(#arr)"/>
+  <rect class="code" x="1054" y="530" width="162" height="76" rx="6"/>
+  <text class="s" x="1064" y="548">citations per decision;</text>
+  <text class="s" x="1064" y="564">rule R11 rejects any id</text>
+  <text class="s" x="1064" y="580">not retrieved in this run</text>
+  <text class="s" x="1064" y="596">(no invented sources)</text>
+  <path class="ln" d="M436,596 C520,668 960,668 1038,612" marker-end="url(#arr)"/>
+
+  <!-- ===== legend ===== -->
+  <rect class="llm" x="30" y="690" width="22" height="16" rx="3"/><text class="s" x="60" y="703">LLM agent (understands, chooses, explains)</text>
+  <rect class="code" x="320" y="690" width="22" height="16" rx="3"/><text class="s" x="350" y="703">code (validates, computes, enforces)</text>
+  <rect class="hum" x="590" y="690" width="22" height="16" rx="3"/><text class="s" x="620" y="703">human approval / external action</text>
+  <rect class="data" x="850" y="690" width="22" height="16" rx="3"/><text class="s" x="880" y="703">data, state and infrastructure</text>
+  <text class="s" x="30" y="740">Example flow: "I want to build muscle" → Planner patch [gather → screen → design → review → approve] → Intake asks → Reviewer screens →</text>
+  <text class="s" x="30" y="758">Designer calls retrieve_knowledge, exercise_search, training_calculator → Reviewer runs safety_check → user approves → Scheduler proposes times →</text>
+  <text class="s" x="30" y="776">user approves the calendar → weekly check-ins → Analyst proposes adaptations → Designer applies them to coming weeks → review → approval.</text>
+</svg>
