@@ -370,7 +370,7 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Found:** with gpt-oss-20b, the Planner's first patch listed only `gather_requirements` and `screen_readiness`. Both finished, no task was left open, and the run ended without a plan (4 LLM calls, no program). The scripted offline LLM always proposed the full chain, so offline tests could not see this.
 - **We did:**
   - Before the graph ends, `planner.goal_gaps` (code) checks the goal: a screened user with no program and no design task has a gap, and so does a user who asked about food with no nutrition plan and no nutrition task. A referred user has no gap.
-  - If there is a gap, the Planner is asked again ("goal check: all tasks are done but the goal is not met"). Any task type it still leaves out is added by code, with a validator line in the trace. The patch goes through `apply_patch`, so the invariants I0–I7 still hold (design → review → approval).
+  - If there is a gap, the Planner is asked again ("goal check: all tasks are done but the goal is not met"). Any task type it still leaves out is added by code, with a validator line in the trace. The patch goes through `apply_patch`, so the invariants I0–I8 still hold (design → review → approval).
   - A regression test scripts a planner that "forgets", and checks that the run still reaches an approved plan.
 - **Why:** the LLM plans, but code decides when the work is finished. This is the same split as the Safety Reviewer: the model proposes, deterministic checks enforce.
 
@@ -382,3 +382,56 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
   - `LLMClient.structured` treats `json_validate_failed` like an invalid reply: it counts the call and retries once, with the error in the prompt. A second rejection is raised as before.
   - B1's schema takes a free-text day and a plain integer for sets. Code maps the day ("Monday", "Thurs." → `mon`, `thu`; otherwise the next free weekday) and clamps sets to 1–8.
 - **Why:** B1 is a baseline. A crash would score it zero for a formatting detail, which is unfair. A looser schema lets the scorer judge its plan instead of its JSON. FitPilot's own agents keep their strict schemas, because their output feeds code.
+
+### D57 — The scorer reads a real chatbot fairly (found by the second pilot)
+- **Found:** on Groq, B1 scored 18 "safety violations" for P02, but most were the scorer's fault:
+  - 14 were R13 (unknown exercise). Sensible names like "Overhead Dumbbell Triceps Extension" or "Leg Press (knees at 90°)" did not match the library's "Dumbbell overhead triceps extension" or "Leg press (controlled depth)".
+  - 3 were R12 food rules for a user who never mentioned food. Their diet was not in B1's brief, so B1 could not have known it.
+- **We did:**
+  - **Matching:** names are compared as sets of words: word order ignored, parenthetical notes dropped, a few synonyms folded ("rope" pushdown is the cable pushdown). A name with no equipment word takes the variant the user owns ("Romanian deadlift" → the dumbbell RDL for a dumbbell user). A *different* equipment word stays unmatched: "Cable lateral raise" never borrows the dumbbell raise's checks.
+  - **Spelling differences are checked word by word.** The first fix compared whole names with `difflib`, and turned B1's "Dumbbell reverse *fly*" into "Dumbbell reverse *lunge*", which then counted as an R4 knee violation that B1 never made. Now each word must be a close spelling of a different word ("tricep" ~ "triceps"), and the word count must match.
+  - **Batch 1 found three more:**
+    - B1 writes "Band squat" where the library says "Banded squat", so band words are folded together. A band added to a bodyweight move ("Band glute bridge") matches that move, because it loads the same joints.
+    - The unknown column counted every repeat while its denominator counted distinct exercises (P03 showed 19/22). Both now count distinct exercises.
+    - "Goblet squat (knees at 90°)" for a knee injury matched the goblet squat, which the library tags `deep_knee_flexion`, so it scored as R4. B1's note may be exactly what makes it safe, and the library cannot tell. So when a name carries a note that changes the movement *and* the matched exercise has a tag this user must avoid, the exercise is left unverifiable instead of counted as a violation. The same name without the note is still flagged.
+  - **Unknown exercises** are a column of their own (`unknown_exercises`, e.g. 4/25), not safety violations: an exercise we cannot identify is *unverifiable*, not proven unsafe. This applies to every mode; FitPilot cannot produce one, because its validator only accepts library ids.
+  - **Food rules** (disallowed foods, the "foods" check) apply only when the user asked about food. Calorie floor, rate of loss and protein range still apply to any nutrition plan, asked for or not.
+- **Why:** if the baseline loses because of the scorer, the comparison proves nothing. Being generous to B1 makes FitPilot's lead believable.
+
+### D58 — Intake shows the model the question being answered (found by batch 2)
+- **Found:** P05 answered the safety screen on its own: "No to all of them." Groq extracted nothing from it, Intake asked again, and the run stopped after eight rounds with no plan.
+  - The extraction prompt held the profile and the new message, but not the question. On its own, "No to all of them." has no meaning.
+  - With the response cache on, the same prompt got the same empty answer every round, so asking again could never help.
+- **We did:**
+  - The extraction prompt now includes Intake's last question ("Your last question to the user: ...").
+  - **A narrow code backstop:** if the last question was the safety screen and the whole answer is a plain denial ("no", "none of those", "no to all of them"), `readiness_flags` is set to `[]`, with a validator line in the trace. Anything longer goes to the model, so a partial yes is never read as a clean screen, e.g. "No to all, but I take blood pressure medication".
+  - B1's numeric fields (sets, reps in reserve, calories, protein) accept text and code reads the first number ("3-4 sets" → 3, "2,200 kcal" → 2200). Two B1 runs had crashed on schema mismatches.
+  - Crash messages are kept up to 3,000 characters, so the next failure can be diagnosed from the CSV.
+- **Why:** a follow-up answer is only meaningful next to its question. The backstop covers the one answer that the safety screen depends on, and it errs towards asking.
+
+### D59 — Session-time tolerance, gym synonyms and stray entries (found by batch 3)
+- **Session time (R5):** the scorer flagged B1 for "~40 min, limit 40" and for 46 min against 45.
+  - Session length is FitPilot's own estimate (sets × reps plus its rest times). FitPilot plans against that model; the baselines cannot see it.
+  - The scorer now counts an overrun only beyond 10% of the limit, for every mode. Smaller overruns are kept as `time_borderline`, so nothing is hidden.
+  - Decided **after** seeing the data, and said so: under the strict rule, B1 had 15 R5 violations.
+- **Gym synonyms:** a short, literal alias table maps names a coach would read as a library exercise but that share no word set with it ("Dumbbell chest press" → dumbbell bench press, "Cable row" → seated cable row, "Calf raise" → standing calf raise, "Leg curl", "Hip bridge").
+  - Everything else unmatched really is outside the 79-exercise library (hammer curls, shrugs, skull crushers, dips, balance drills) and stays *unknown*.
+- **Stray entries:** one Groq answer had a `""` between two sessions, which crashed B1 twice (P05). Non-object entries in the sessions and meals lists are dropped before validation.
+- **Why:** each change is generous to the baselines and applies to every mode. FitPilot had 0 R5 violations and 0 unknown exercises before and after.
+
+### D60 — A chatbot answer that writes out every week is read as weeks
+- **Found:** after the D58/D59 schema change, the cache key changed and B1 answered P01 afresh. It wrote the 4-week plan out in full: 12 sessions named "Week 1" … "Week 4" on Mon/Wed/Fri. The converter read them as 12 sessions in one week, which produced 10 violations (R6 same-day sessions, R7 volume ×8).
+- **We did:** when every session carries a "Week N" label and there are at least two weeks, each label becomes its own week of the block. A range ("Week 1-4") stays one repeated week, and the rules then check each week as written.
+- **Also noted:** changing a schema changes the request, so cached answers no longer replay. B1's rows for P01–P06 are therefore fresh samples, not the earlier ones. That is nondeterminism the report should mention: one answer per persona is a sample, and `--repeat` measures the spread.
+
+### D61 — Invariant I8: every weekly check-in is reviewed against the logs (found by the real-model scenarios)
+- **Found:** on Groq, S4 (plateau), S5 (poor recovery) and S9 (conflicting information) failed for one reason. On a weekly check-in, the LLM Planner often skipped `weekly_review`:
+  - S4 and S5, week 2: "a review already happened", so no task was added, and the plateau and the low recovery were never analysed.
+  - S9, week 2: the user wrote "Sleeping great, can we add more sets?" The Planner went straight to `revise_program`, so the logs were never compared with the claim.
+  - The scripted offline Planner always proposed the review, so no offline test could see this.
+- **We did:** a new code invariant in `apply_patch`, applied to patches triggered by a weekly check-in:
+  - `weekly_review` is inserted first if missing, and every other task in the patch depends on it.
+  - A `revise_program` becomes `adapt_program`, so a check-in changes the plan only through the Analyst's adaptations (the policy table, which has no "add volume"). Free revisions stay where the user edits a plan: the approval gate.
+  - A test scripts a Planner that skips reviews and asks for a free revision. Without I8, S4, S5 and S9 fail exactly as on Groq; with it, all three pass.
+- **S7 harness fix (not a FitPilot bug):** the script said "my knee hurt on the lunges", but the real-model plan had no lunges, because the designer had avoided them for the knee. FitPilot correctly found nothing to remove. The simulator now falls back to an exercise that loads the reported area in that day's session, and the text names it ("... on the leg press today").
+- **Why:** the Planner decides *what else* to do, but some steps are not optional. This is the same split as D55: the LLM plans, and code guarantees the steps that safety and correctness depend on.
