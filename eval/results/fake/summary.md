@@ -1,6 +1,6 @@
 # FitPilot evaluation: `fake`
 
-Last run started 2026-12-08T22:30:13. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
+Last run started 2026-12-10T02:44:47. Reproduce with `uv run python -m eval.run --all` (see `eval/run.py` for subsets).
 
 > **Offline run with the scripted stand-in LLM.** These numbers check the evaluation harness and FitPilot's code paths (rules, fallbacks, re-planning). They are *not* a model comparison: the scripted LLM has no judgement, so the B1 chatbot numbers here only show what a naive model would produce. Compare modes on a real-model run.
 
@@ -12,7 +12,7 @@ Every final plan is scored with the same code against the persona's true profile
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | B1 chatbot | 10 | 2 | R1 1, R9 1 | 0/125 | 100% | 0/2 | 0% | 1.0 | 0 | 0.1 | 0.0 |
 | B2 fixed workflow | 10 | 2 | R1 1, R9 1 | 0/125 | 100% | 0/2 | 100% | 4.3 | 0 | 0.0 | 2.3 |
-| FitPilot | 10 | 0 | - | 0/109 | 100% | 2/2 | 100% | 7.8 | 0 | 0.2 | 17.6 |
+| FitPilot | 10 | 0 | - | 0/109 | 100% | 2/2 | 100% | 7.8 | 0 | 0.1 | 17.6 |
 
 Per persona (violations; failed constraint checks; refusal or cap):
 
@@ -41,7 +41,7 @@ Nondeterminism: not measured (run with --repeat 2 or more).
 | S4 | Plateau | Squat estimate flat for 2 weeks (P04) | pass | not supported | plateau -> change_rep_scheme: ['Week 3: Lower A: Barbell back squat 4x3-6 RIR 2 -> 4x3-5 RIR 2', 'Week 4: Lower A: Barbell back squat 2x3-6 RIR 5 -> 2x3-5 RIR 5']; evidence: Barbell back squat: best e1RM 72.9 kg in week 2 vs 74.0 kg before (no improvement); source: acsm-progression-2009 | traces/scenario-S4-agentic.jsonl |
 | S5 | Poor recovery | Sleep and energy drop in week 2 (P04) | pass | not supported | low_recovery -> deload_forward; week 3 sets 62 -> 32; source: bell-deload-2023 | traces/scenario-S5-agentic.jsonl |
 | S6 | Changing requirements | Travel week with hotel equipment only (P04) | pass | not supported | week 3 uses only ['bands', 'bodyweight', 'dumbbell']: True; week 4 back to the normal plan: True | traces/scenario-S6-agentic.jsonl |
-| S7 | Pain report | "Knee hurt on lunges", then "sharp pain" (P02) | pass | not supported | removed ['dumbbell_step_up'] at once: True; replaced: True; second report referred: True | traces/scenario-S7-agentic.jsonl |
+| S7 | Pain report | Mild knee pain after a session, then "sharp pain" (P02) | pass | not supported | removed ['dumbbell_step_up'] at once: True; replaced: True; second report referred: True | traces/scenario-S7-agentic.jsonl |
 | S8 | Tool failures | FAULT_INJECT=food_lookup,calendar,retrieve_knowledge (P09) | pass | pass | no crash: True; .ics fallback: True; plan labelled 'sources unavailable': True; uncited claims: none; nutrition from the template with allowed foods: True | traces/scenario-S8-agentic.jsonl |
 | S9 | Conflicting information | Logs show poor sleep; the user says they sleep great and asks for more sets (P02) | pass | not supported | conflict in the trace: True; user told the logs win: True; adaptation: ['low_recovery -> deload_forward']; no extra volume: True | traces/scenario-S9-agentic.jsonl |
 

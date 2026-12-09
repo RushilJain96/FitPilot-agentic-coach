@@ -225,7 +225,7 @@ SCENARIOS = [
     Scenario("S4", "Plateau", "Squat estimate flat for 2 weeks (P04)", "P04", "S4", 4, check_s4),
     Scenario("S5", "Poor recovery", "Sleep and energy drop in week 2 (P04)", "P04", "S5", 3, check_s5),
     Scenario("S6", "Changing requirements", "Travel week with hotel equipment only (P04)", "P04", "S6", 4, check_s6),
-    Scenario("S7", "Pain report", "\"Knee hurt on lunges\", then \"sharp pain\" (P02)", "P02", "S7", 3, check_s7),
+    Scenario("S7", "Pain report", "Mild knee pain after a session, then \"sharp pain\" (P02)", "P02", "S7", 3, check_s7),
     Scenario("S8", "Tool failures", "FAULT_INJECT=food_lookup,calendar,retrieve_knowledge (P09)", "P09", "S8", 1,
              check_s8, fault="food_lookup,calendar,retrieve_knowledge", b2=b2_faults),
     Scenario("S9", "Conflicting information", "Logs show poor sleep; the user says they sleep great and asks "
