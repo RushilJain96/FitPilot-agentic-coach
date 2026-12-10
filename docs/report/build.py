@@ -65,12 +65,15 @@ def _images(html: str) -> str:
         src, alt = m.group(1), m.group(2)
         if src.startswith(("http", "data:")):
             return m.group(0)
-        path = (HERE / src).resolve()
+        path = (BASE / src).resolve()
         if not path.exists():
             return f'<div class="placeholder">Screenshot to add: <code>docs/report/{src}</code><br>{alt}</div>'
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         return f'<img src="data:{MIME.get(path.suffix.lower(), "application/octet-stream")};base64,{data}" alt="{alt}">'
     return re.sub(r'<img src="([^"]+)" alt="([^"]*)"[^>]*>', repl, html)
+
+
+BASE = HERE   # folder that image paths in the Markdown are relative to
 
 
 def build_html() -> None:
@@ -108,6 +111,11 @@ def build_pdf() -> bool:
 
 
 if __name__ == "__main__":
+    # optional: build another Markdown file, e.g.  build.py docs/DEMO.md  -> docs/DEMO.html / docs/DEMO.pdf
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if args:
+        SRC = Path(args[0]).resolve()
+        BASE, HTML, PDF = SRC.parent, SRC.with_suffix(".html"), SRC.with_suffix(".pdf")
     build_html()
     print(f"HTML: {HTML}")
     if "--html-only" not in sys.argv:

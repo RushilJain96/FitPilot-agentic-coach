@@ -119,6 +119,12 @@ def apply_patch(tasks: list[Task], patch: PlanPatch, triggered_by: str = "goal")
         if not spec.available:
             res.notes.append(f"dropped {prop.type}: not available in this version")
             continue
+        if prop.type == "screen_pain" and triggered_by != "event:pain_report":
+            # R10 screens a pain report about an exercise in the plan; pain mentioned anywhere else (e.g. "my
+            # shoulder hurts" at onboarding) is an injury, which Intake records and R4 handles (D63)
+            res.notes.append("dropped screen_pain: there is no pain report to screen; an injury mentioned here is "
+                             "recorded by Intake and handled by rule R4")
+            continue
         if prop.type == "gather_requirements" and _latest(tasks, "gather_requirements", OPEN):
             res.notes.append("merged duplicate gather_requirements")
             continue

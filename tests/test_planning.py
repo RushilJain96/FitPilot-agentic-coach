@@ -88,3 +88,43 @@ def test_cycle_rejected():
              Task(id="y", type="design_program", owner="program_designer", depends_on=["x"])]
     with pytest.raises(ValueError):
         tg._check_acyclic(tasks)
+
+
+def test_pain_mentioned_at_onboarding_is_not_a_pain_screen():
+    # found live on Groq: "my shoulder hurts when I press overhead" made the Planner add screen_pain after
+    # screen_readiness; I6 puts screen_pain first, so the patch had a cycle and onboarding stopped (D63)
+    p = PlanPatch(goal_summary="build muscle", rationale="", add=[
+        TaskProposal(type="gather_requirements", reason="r"),
+        TaskProposal(type="screen_readiness", reason="r", after=["gather_requirements"]),
+        TaskProposal(type="screen_pain", reason="shoulder pain", after=["screen_readiness"]),
+        TaskProposal(type="design_program", reason="r", after=["screen_pain"])])
+    res = tg.apply_patch([], p, triggered_by="goal")
+    types = [t.type for t in res.tasks]
+    assert "screen_pain" not in types
+    assert {"gather_requirements", "screen_readiness", "design_program"} <= set(types)
+    assert any("dropped screen_pain" in n for n in res.notes)
+    # a real pain report is still screened first
+    event = tg.apply_patch(res.tasks, PlanPatch(goal_summary="", rationale="", add=[
+        TaskProposal(type="screen_pain", reason="knee"), TaskProposal(type="adapt_program", reason="r")]),
+        triggered_by="event:pain_report")
+    pain = next(t for t in event.added if t.type == "screen_pain")
+    assert all(pain.id in t.depends_on for t in event.added if t is not pain)
+
+
+def test_rejected_onboarding_patch_falls_back_to_the_standard_plan(monkeypatch):
+    # a rejected patch at onboarding must not end the run with no work (D63)
+    from fitpilot.agents import planner
+    from fitpilot.core.trace import Tracer
+    real = tg.apply_patch
+    calls = []
+
+    def first_call_has_a_cycle(tasks, patch, triggered_by="goal"):
+        calls.append(patch)
+        if len(calls) == 1:
+            raise ValueError("task graph has a cycle at screen_readiness#1")
+        return real(tasks, patch, triggered_by)
+
+    monkeypatch.setattr(tg, "apply_patch", first_call_has_a_cycle)
+    bad = PlanPatch(goal_summary="", rationale="", add=[TaskProposal(type="gather_requirements", reason="r")])
+    tasks, _ = planner._apply([], bad, [], Tracer("planner"), "I want to build muscle", "goal", [])
+    assert [t.type for t in tasks][:1] == ["gather_requirements"] and len(calls) == 2

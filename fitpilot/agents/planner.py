@@ -147,8 +147,11 @@ def planner_node(state: FitState) -> dict:
         try:
             res = tg.apply_patch(tasks, patch, triggered_by=f"event:{event['type']}")
         except ValueError as exc:
-            T("error", f"patch rejected: {exc}")
-            res = None
+            T("error", f"patch rejected: {exc}; using the standard response to this event (D63)")
+            try:
+                res = tg.apply_patch(tasks, default_event_patch(event), triggered_by=f"event:{event['type']}")
+            except ValueError:
+                res = None
         if res is not None:
             for note in res.notes:
                 T("validator", note)
@@ -270,7 +273,12 @@ def _apply(tasks: list[Task], patch: PlanPatch, inbox: list, T: Tracer, text: st
         res = tg.apply_patch(tasks, patch, triggered_by=triggered_by)
     except ValueError as exc:  # cycle: refuse the whole patch
         T("error", f"patch rejected: {exc}")
-        return tasks, inbox
+        if any(t.status in tg.OPEN for t in tasks) or triggered_by != "goal":
+            return tasks, inbox
+        # nothing else would run: fall back to the coded standard plan instead of ending with no work (D63)
+        patch = tg.default_onboarding_patch(text)
+        T("validator", "using the standard onboarding plan instead of the rejected patch")
+        res = tg.apply_patch(tasks, patch, triggered_by=triggered_by)
     for note in res.notes:
         T("validator", note)
     if res.added:

@@ -265,7 +265,7 @@ when information conflicts (scenario S9).
 
 - **Language and stack:** Python 3.12 with uv, LangGraph 1.x and langchain-core, Pydantic 2 schemas for
   every agent output, SQLite (checkpoints, logs, calendar, LLM cache), Chroma, Streamlit + Plotly
-  (web app), Matplotlib (evaluation figures), pytest (143 tests).
+  (web app), Matplotlib (evaluation figures), pytest (145 tests).
 - **LLMs:** Groq free tier.
   - `openai/gpt-oss-20b` for all agents, with `gpt-oss-120b` for the Program Designer through
     per-agent routes.
@@ -458,7 +458,7 @@ takes no time, so tokens are averaged over the fresh runs only (B1 5, B2 9 and F
 
 ### 13.4 What the real model found that offline tests could not
 
-The offline harness uses a scripted LLM that always behaves. The first runs on Groq found seven
+The offline harness uses a scripted LLM that always behaves. Runs on Groq found eight
 problems. Each was fixed and has a regression test that reproduces it:
 
 | # | Found on the real model | Fix | Decision |
@@ -470,6 +470,7 @@ problems. Each was fixed and has a regression test that reproduces it:
 | 5 | Session time flagged at the limit; a stray `""` in a model answer | 10% tolerance for all modes; tolerant parsing | D59 |
 | 6 | B1 wrote 4 weeks as 12 sessions | Week labels become weeks | D60 |
 | 7 | The Planner skipped weekly reviews (S4, S5 and S9 failed) | **Invariant I8** | D61 |
+| 8 | "My shoulder hurts" at onboarding made the Planner add a pain screen; the patch had a cycle, was rejected, and onboarding stopped | A pain screen needs a pain report (an injury goes to Intake and R4); a rejected patch falls back to the standard plan | D63 |
 
 The lesson: every fix moved a guarantee *from the prompt into code*. The LLM still chooses the plan,
 but the steps that safety and correctness depend on cannot be skipped.
@@ -550,7 +551,7 @@ but the steps that safety and correctness depend on cannot be skipped.
 
 The readiness questions are paraphrased in the spirit of PAR-Q+.
 
-Design history: `docs/BLUEPRINT_v2.md` (plan) and `docs/DECISIONS.md` (62 logged decisions, including
+Design history: `docs/BLUEPRINT_v2.md` (plan) and `docs/DECISIONS.md` (63 logged decisions, including
 every change made after the real-model evaluation).
 
 ## Appendix A. Reproducing every result
@@ -559,7 +560,7 @@ every change made after the real-model evaluation).
 uv sync
 Copy-Item .env.example .env        # set LLM_PROVIDER=groq, LLM_MODEL=openai/gpt-oss-20b, GROQ_API_KEY
 uv run fitpilot smoke              # key, structured output and tool calling work
-uv run pytest                      # 143 tests, offline
+uv run pytest                      # 145 tests, offline
 uv run streamlit run app/streamlit_app.py
 uv run python -m eval.run --all    # personas x modes, scenarios S1-S9, retrieval
 ```

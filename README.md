@@ -10,9 +10,9 @@ live trace.
 > under 18, pregnant, in rehabilitation, or with a chronic medical condition or eating
 > disorder is referred to a professional instead of getting a plan.
 
-**Status: complete (M7).** The report is in [docs/report/](docs/report/), the design in
+**Status: complete (M7).** Demo walkthrough: [docs/DEMO.md](docs/DEMO.md). The report is in [docs/report/](docs/report/), the design in
 [docs/BLUEPRINT_v2.md](docs/BLUEPRINT_v2.md), and every design decision, including the bugs the
-real-model evaluation found, in [docs/DECISIONS.md](docs/DECISIONS.md) (D01–D62).
+real-model evaluation found, in [docs/DECISIONS.md](docs/DECISIONS.md) (D01–D63).
 
 **Deployment:** not deployed. FitPilot is a local, single-user demo (it would spend the owner's
 API quota for every visitor); follow [Setup](#setup) and [Run](#run) to run it locally.
@@ -235,8 +235,8 @@ Full tables, figures and one trace per run: [eval/results/groq-openai-gpt-oss-20
 \* Calls include answers replayed from the response cache; tokens are averaged over fresh runs only (D62).
 
 FitPilot passes all nine scenarios S1–S9. B2 fails S1 and S2 (it cannot ask), passes S8, and cannot run
-the event scenarios at all. The real-model runs also found seven bugs the offline runs could not
-(D55–D61), e.g. the Planner skipping weekly reviews; each was fixed by moving a guarantee from the
+the event scenarios at all. The real-model runs also found eight bugs the offline runs could not
+(D55–D61, D63), e.g. the Planner skipping weekly reviews; each was fixed by moving a guarantee from the
 prompt into code and has a regression test.
 
 Offline (`$env:LLM_PROVIDER="fake"`), results go to `eval/results/fake/`. They check the harness and

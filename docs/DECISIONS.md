@@ -442,3 +442,11 @@ The current plan is [BLUEPRINT_v2.md](BLUEPRINT_v2.md).
 - **Effect:** FitPilot 8.4 calls and ~15K tokens per onboarding, against 1.1 and ~1.4K for the chatbot: about 10x the tokens and 8x the calls, not the 13x and 10x first reported. Quality results are unchanged.
 - **Why:** a cost comparison must count the same work the same way in every mode, whatever the cache did.
 
+### D63 — A pain screen needs a pain report; a rejected patch falls back (found live on Groq while rehearsing the demo)
+- **Found:** the opening message "I want to build muscle ... my shoulder hurts when I press overhead" made the Planner propose `[gather_requirements, screen_readiness, screen_pain, design_program]`, with `screen_pain` after the readiness screen. Invariant I6 puts `screen_pain` before everything else in a patch, so the graph had a cycle. The validator rightly refused the patch, but nothing replaced it, so onboarding ended with no tasks and the user got no answer.
+- **We did:**
+  - `screen_pain` is accepted only for a `pain_report` event. R10 screens pain *during an exercise in the plan*; pain mentioned anywhere else is an injury, which Intake records and R4 handles by excluding exercises. The drop is written to the trace.
+  - When a patch is rejected at onboarding (no other task would run), the Planner uses the coded standard onboarding plan. When an event's patch is rejected, it uses the standard response to that event.
+  - Two regression tests: the exact Groq patch, and a rejected first patch.
+- **Why:** refusing an invalid plan is right, but the user must never be left with nothing happening. Same split as D55 and D61: the LLM plans, and code keeps the run safe and moving.
+
